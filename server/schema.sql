@@ -10,12 +10,17 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     full_name TEXT NOT NULL,
     phone TEXT,
     role TEXT NOT NULL DEFAULT 'patient' CHECK (role IN ('patient', 'clinic', 'homecare')),
+    province TEXT,
     city TEXT,
     district TEXT,
+    village TEXT,
     address TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS province TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS village TEXT;
 
 -- 2. Tabel Penyedia Layanan (Klinik, Terapi, Praktek Rumahan, Perawat/Bidan Homecare)
 CREATE TABLE IF NOT EXISTS public.providers (
@@ -26,8 +31,10 @@ CREATE TABLE IF NOT EXISTS public.providers (
         provider_kind IN ('clinic', 'therapy', 'home_practice', 'nurse_homecare', 'midwife_homecare')
     ),
     specialty TEXT DEFAULT 'Layanan Kesehatan Umum',
+    province TEXT,
     city TEXT NOT NULL,
     district TEXT NOT NULL,
+    village TEXT,
     address TEXT,
     phone TEXT,
     bio TEXT,
@@ -46,6 +53,9 @@ CREATE TABLE IF NOT EXISTS public.providers (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS province TEXT;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS village TEXT;
 
 -- 3. Tabel Layanan & Tarif Transparan
 CREATE TABLE IF NOT EXISTS public.services (
@@ -159,6 +169,7 @@ CREATE TABLE IF NOT EXISTS public.invoices (
 );
 
 -- 8. Indeks Pencarian
+CREATE INDEX IF NOT EXISTS idx_providers_region ON public.providers (province, city, district, village);
 CREATE INDEX IF NOT EXISTS idx_providers_city_district ON public.providers (city, district);
 CREATE INDEX IF NOT EXISTS idx_providers_kind ON public.providers (provider_kind);
 CREATE INDEX IF NOT EXISTS idx_providers_owner ON public.providers (owner_id);
@@ -176,15 +187,18 @@ CREATE INDEX IF NOT EXISTS idx_patients_provider_id ON public.patients (provider
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
-  INSERT INTO public.profiles (id, email, full_name, role, phone, city, district)
+  INSERT INTO public.profiles (id, email, full_name, role, phone, province, city, district, village, address)
   VALUES (
     NEW.id,
     NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
     COALESCE(NEW.raw_user_meta_data->>'role', 'patient'),
     NEW.raw_user_meta_data->>'phone',
+    NEW.raw_user_meta_data->>'province',
     NEW.raw_user_meta_data->>'city',
-    NEW.raw_user_meta_data->>'district'
+    NEW.raw_user_meta_data->>'district',
+    NEW.raw_user_meta_data->>'village',
+    NEW.raw_user_meta_data->>'address'
   )
   ON CONFLICT (id) DO NOTHING;
   RETURN NEW;

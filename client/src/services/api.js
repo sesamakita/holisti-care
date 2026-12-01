@@ -63,10 +63,35 @@ async function requestJson(url, options = {}) {
     ...options,
     headers: getHeaders(options.headers || {})
   });
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.message || 'Terjadi kesalahan saat menghubungi server HolistiCare.');
+  const rawText = await res.text();
+  let data = null;
+
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      if (!res.ok) {
+        throw new Error(
+          `Server API mengembalikan respons tidak valid (HTTP ${res.status}). Pastikan backend /api sudah aktif.`
+        );
+      }
+      throw new Error('Respons server bukan format JSON yang valid.');
+    }
   }
+
+  if (!res.ok) {
+    throw new Error(
+      data?.message ||
+        `Permintaan gagal (HTTP ${res.status}). Pastikan backend server atau API Vercel sudah berjalan.`
+    );
+  }
+
+  if (!data) {
+    throw new Error(
+      `Server API mengembalikan respons kosong (HTTP ${res.status}). Pastikan backend server aktif.`
+    );
+  }
+
   return data;
 }
 

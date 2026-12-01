@@ -9,6 +9,14 @@
     "dev:client": "cd client && npm run dev",
     "build:client": "cd client && npm run build"
   },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.118.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "openai": "^4.86.1",
+    "uuid": "^11.1.0"
+  },
   "devDependencies": {
     "concurrently": "^9.1.2"
   }

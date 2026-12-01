@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, LogIn, UserPlus, Building2, HeartHandshake, User, Loader2, AlertCircle } from 'lucide-react';
 import { apiLogin, apiRegister } from '../services/api';
 import { PROVIDER_KINDS } from '../utils/holisticareHelpers';
+import RegionSelector from './RegionSelector';
 
 export default function AuthModal({ isOpen, onClose, onSuccess }) {
   const [mode, setMode] = useState('login');
@@ -10,8 +11,11 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [province, setProvince] = useState('');
   const [city, setCity] = useState('');
   const [district, setDistrict] = useState('');
+  const [village, setVillage] = useState('');
+  const [address, setAddress] = useState('');
   const [providerName, setProviderName] = useState('');
   const [providerKind, setProviderKind] = useState('clinic');
   const [specialty, setSpecialty] = useState('');
@@ -48,8 +52,11 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           full_name: fullName,
           role,
           phone,
+          province,
           city,
           district,
+          village,
+          address,
           provider_name: providerName || fullName,
           provider_kind: providerKind,
           specialty,
@@ -191,27 +198,29 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block swiss-label mb-1">Kota / Kabupaten</label>
-                  <input
-                    type="text"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    placeholder="cth: Bandung"
-                    className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
-                  />
-                </div>
-                <div>
-                  <label className="block swiss-label mb-1">Kecamatan / Area</label>
-                  <input
-                    type="text"
-                    value={district}
-                    onChange={(e) => setDistrict(e.target.value)}
-                    placeholder="cth: Coblong"
-                    className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
-                  />
-                </div>
+              <RegionSelector
+                province={province}
+                city={city}
+                district={district}
+                village={village}
+                required
+                onChange={(reg) => {
+                  setProvince(reg.province);
+                  setCity(reg.city);
+                  setDistrict(reg.district);
+                  setVillage(reg.village);
+                }}
+              />
+
+              <div>
+                <label className="block swiss-label mb-1">Detail Alamat (Jalan / RT-RW / Patokan)</label>
+                <input
+                  type="text"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
+                  placeholder="cth: Jl. Merdeka No. 12, RT 02/RW 05"
+                  className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
+                />
               </div>
 
               {(role === 'clinic' || role === 'homecare') && (

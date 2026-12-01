@@ -11,8 +11,10 @@ export async function register(req, res) {
       full_name,
       role = 'patient',
       phone,
+      province,
       city,
       district,
+      village,
       address,
       provider_name,
       provider_kind,
@@ -40,8 +42,11 @@ export async function register(req, res) {
           full_name: full_name.trim(),
           role,
           phone: phone?.trim() || null,
+          province: province?.trim() || null,
           city: city?.trim() || null,
-          district: district?.trim() || null
+          district: district?.trim() || null,
+          village: village?.trim() || null,
+          address: address?.trim() || null
         }
       }
     });
@@ -53,7 +58,6 @@ export async function register(req, res) {
     const user = authData.user;
     const session = authData.session;
 
-    // Jika session langsung aktif (email auto-confirm), buat profil & provider awal
     let profile = null;
     let provider = null;
 
@@ -67,8 +71,10 @@ export async function register(req, res) {
           full_name: full_name.trim(),
           role,
           phone: phone?.trim() || null,
+          province: province?.trim() || null,
           city: city?.trim() || null,
           district: district?.trim() || null,
+          village: village?.trim() || null,
           address: address?.trim() || null
         })
         .select()
@@ -86,8 +92,10 @@ export async function register(req, res) {
             name: provider_name?.trim() || full_name.trim(),
             provider_kind: resolvedKind,
             specialty: specialty?.trim() || (role === 'clinic' ? 'Klinik & Praktek Umum' : 'Layanan Homecare'),
+            province: province?.trim() || null,
             city: city?.trim() || 'Jakarta',
             district: district?.trim() || 'Pusat',
+            village: village?.trim() || null,
             address: address?.trim() || '',
             phone: phone?.trim() || '',
             str_number: str_number?.trim() || null,
@@ -159,8 +167,11 @@ export async function login(req, res) {
           full_name: meta.full_name || user.email.split('@')[0],
           role: meta.role || 'patient',
           phone: meta.phone || null,
+          province: meta.province || null,
           city: meta.city || null,
-          district: meta.district || null
+          district: meta.district || null,
+          village: meta.village || null,
+          address: meta.address || null
         })
         .select()
         .single();
@@ -175,6 +186,28 @@ export async function login(req, res) {
         .eq('owner_id', user.id)
         .maybeSingle();
       provider = prov || null;
+
+      // Sinkronisasi otomatis provider jika user baru pertama kali login setelah konfirmasi email
+      if (!provider) {
+        const defaultKind = profile.role === 'clinic' ? 'clinic' : 'nurse_homecare';
+        const { data: createdProvider } = await db
+          .from('providers')
+          .insert({
+            owner_id: user.id,
+            name: profile.full_name,
+            provider_kind: defaultKind,
+            specialty: profile.role === 'clinic' ? 'Klinik & Praktek Umum' : 'Layanan Homecare',
+            province: profile.province || null,
+            city: profile.city || 'Jakarta',
+            district: profile.district || 'Pusat',
+            village: profile.village || null,
+            address: profile.address || '',
+            phone: profile.phone || ''
+          })
+          .select()
+          .single();
+        provider = createdProvider || null;
+      }
     }
 
     return res.json({
@@ -201,14 +234,16 @@ export async function getMe(req, res) {
 
 export async function updateMe(req, res) {
   try {
-    const { full_name, phone, city, district, address } = req.body || {};
+    const { full_name, phone, province, city, district, village, address } = req.body || {};
     const { data, error } = await req.db
       .from('profiles')
       .update({
         full_name: full_name?.trim() || req.profile.full_name,
         phone: phone?.trim() || null,
+        province: province?.trim() || null,
         city: city?.trim() || null,
         district: district?.trim() || null,
+        village: village?.trim() || null,
         address: address?.trim() || null,
         updated_at: new Date().toISOString()
       })

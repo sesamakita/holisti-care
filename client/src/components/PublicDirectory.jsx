@@ -15,11 +15,13 @@ import {
 } from 'lucide-react';
 import { apiListProviders, apiCreateBooking } from '../services/api';
 import { PROVIDER_KIND_MAP, formatRupiah, isHomecareKind } from '../utils/holisticareHelpers';
+import { ALL_INDONESIA_PROVINCES } from '../services/wilayahService';
 
 export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) {
   const [providers, setProviders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [groupFilter, setGroupFilter] = useState('all');
+  const [provinceFilter, setProvinceFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('');
   const [districtFilter, setDistrictFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -42,6 +44,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
     setLoading(true);
     try {
       const filters = {
+        province: provinceFilter,
         city: cityFilter,
         district: districtFilter,
         q: searchQuery,
@@ -59,7 +62,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
     } finally {
       setLoading(false);
     }
-  }, [groupFilter, cityFilter, districtFilter, searchQuery, verifiedOnly]);
+  }, [groupFilter, provinceFilter, cityFilter, districtFilter, searchQuery, verifiedOnly]);
 
   useEffect(() => {
     const timer = setTimeout(loadProviders, 250);
@@ -174,16 +177,29 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
         </div>
 
         {/* Search & Location Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-slate-300 gap-px">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 bg-slate-300 gap-px">
           <div className="relative bg-white">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama, keahlian, layanan..."
+              placeholder="Cari nama, keahlian, desa..."
               className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
             />
+          </div>
+          <div className="relative bg-white">
+            <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <select
+              value={provinceFilter}
+              onChange={(e) => setProvinceFilter(e.target.value)}
+              className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
+            >
+              <option value="">Semua Provinsi</option>
+              {ALL_INDONESIA_PROVINCES.map((prov) => (
+                <option key={prov.id} value={prov.name}>{prov.name}</option>
+              ))}
+            </select>
           </div>
           <div className="relative bg-white">
             <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -213,7 +229,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
               className="w-4 h-4 accent-emerald-700"
             />
             <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-            <span>Terverifikasi STR/SIP</span>
+            <span>STR/SIP</span>
           </label>
         </div>
       </section>
@@ -285,7 +301,9 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   <div className="space-y-1.5 text-xs text-slate-600 leading-relaxed">
                     <div className="flex items-center gap-2">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate font-medium text-slate-800">{p.district}, {p.city}</span>
+                      <span className="truncate font-medium text-slate-800">
+                        {[p.village, p.district, p.city, p.province].filter(Boolean).join(', ')}
+                      </span>
                     </div>
                     {p.schedule_info && (
                       <div className="flex items-center gap-2">

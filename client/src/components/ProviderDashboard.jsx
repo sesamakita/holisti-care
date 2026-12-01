@@ -33,6 +33,7 @@ import {
   formatRupiah,
   isHomecareKind
 } from '../utils/holisticareHelpers';
+import RegionSelector from './RegionSelector';
 
 export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
   const [subTab, setSubTab] = useState('bookings');
@@ -627,7 +628,7 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block swiss-label mb-1">Spesialisasi</label>
               <input
@@ -638,29 +639,6 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
               />
             </div>
             <div>
-              <label className="block swiss-label mb-1">Kota / Kabupaten *</label>
-              <input
-                type="text"
-                required
-                value={profileForm.city || ''}
-                onChange={(e) => setProfileForm({ ...profileForm, city: e.target.value })}
-                className="w-full px-3 py-2.5 text-sm border border-slate-300"
-              />
-            </div>
-            <div>
-              <label className="block swiss-label mb-1">Kecamatan *</label>
-              <input
-                type="text"
-                required
-                value={profileForm.district || ''}
-                onChange={(e) => setProfileForm({ ...profileForm, district: e.target.value })}
-                className="w-full px-3 py-2.5 text-sm border border-slate-300"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
               <label className="block swiss-label mb-1">No. HP / WhatsApp</label>
               <input
                 type="text"
@@ -669,6 +647,26 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
                 className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300"
               />
             </div>
+          </div>
+
+          <RegionSelector
+            province={profileForm.province || ''}
+            city={profileForm.city || ''}
+            district={profileForm.district || ''}
+            village={profileForm.village || ''}
+            required
+            onChange={(reg) =>
+              setProfileForm({
+                ...profileForm,
+                province: reg.province,
+                city: reg.city,
+                district: reg.district,
+                village: reg.village
+              })
+            }
+          />
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block swiss-label mb-1">Nomor STR</label>
               <input

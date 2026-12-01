@@ -8,7 +8,7 @@ const HOMECARE_KINDS = ['nurse_homecare', 'midwife_homecare'];
  */
 export async function listProviders(req, res) {
   try {
-    const { kind, group, city, district, q, verified } = req.query;
+    const { kind, group, province, city, district, village, q, verified } = req.query;
 
     let query = supabase
       .from('providers')
@@ -25,6 +25,10 @@ export async function listProviders(req, res) {
       query = query.in('provider_kind', HOMECARE_KINDS);
     }
 
+    if (province && province.trim() !== '') {
+      query = query.ilike('province', `%${province.trim()}%`);
+    }
+
     if (city && city.trim() !== '') {
       query = query.ilike('city', `%${city.trim()}%`);
     }
@@ -33,13 +37,19 @@ export async function listProviders(req, res) {
       query = query.ilike('district', `%${district.trim()}%`);
     }
 
+    if (village && village.trim() !== '') {
+      query = query.ilike('village', `%${village.trim()}%`);
+    }
+
     if (verified === 'true') {
       query = query.eq('verification_status', 'verified');
     }
 
     if (q && q.trim() !== '') {
       const term = q.trim();
-      query = query.or(`name.ilike.%${term}%,specialty.ilike.%${term}%,bio.ilike.%${term}%,district.ilike.%${term}%,city.ilike.%${term}%`);
+      query = query.or(
+        `name.ilike.%${term}%,specialty.ilike.%${term}%,bio.ilike.%${term}%,village.ilike.%${term}%,district.ilike.%${term}%,city.ilike.%${term}%,province.ilike.%${term}%`
+      );
     }
 
     const { data, error } = await query;
