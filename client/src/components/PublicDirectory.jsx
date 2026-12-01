@@ -265,11 +265,11 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
             return (
               <article
                 key={p.id}
-                className="bg-white p-5 sm:p-6 flex flex-col justify-between hover:bg-slate-50/70 transition-colors min-w-0"
+                className="bg-white p-4 sm:p-5 flex flex-col justify-between hover:bg-slate-50/70 transition-colors min-w-0 sm:h-[465px] overflow-hidden"
               >
-                <div className="space-y-4">
+                <div className="space-y-3 min-h-0 flex-1 flex flex-col">
                   {/* Top Meta Row */}
-                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                  <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200 shrink-0">
                     <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.06em] border ${
                       homecare
                         ? 'bg-teal-50 text-teal-800 border-teal-300'
@@ -288,17 +288,17 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   </div>
 
                   {/* Title & Specialty */}
-                  <div>
-                    <h3 className="text-lg font-extrabold text-slate-900 leading-snug tracking-tight">
+                  <div className="shrink-0">
+                    <h3 className="text-base sm:text-lg font-extrabold text-slate-900 leading-snug tracking-tight truncate">
                       {p.name}
                     </h3>
-                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 mt-1">
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 mt-0.5 truncate">
                       {p.specialty}
                     </p>
                   </div>
 
                   {/* Location & Schedule */}
-                  <div className="space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                  <div className="space-y-1 text-xs text-slate-600 leading-snug shrink-0">
                     <div className="flex items-center gap-2">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                       <span className="truncate font-medium text-slate-800">
@@ -308,27 +308,41 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                     {p.schedule_info && (
                       <div className="flex items-center gap-2">
                         <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="font-mono text-[11px]">{p.schedule_info.days} • {p.schedule_info.hours}</span>
+                        <span className="font-mono text-[11px] truncate">
+                          {p.schedule_info.days || 'Senin - Sabtu'} • {p.schedule_info.hours || '08:00 - 20:00'}
+                        </span>
                       </div>
                     )}
                     {p.phone && (
                       <div className="flex items-center gap-2">
                         <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="font-mono text-[11px]">{p.phone}</span>
+                        <span className="font-mono text-[11px] truncate">{p.phone}</span>
                       </div>
                     )}
                   </div>
 
                   {p.bio && (
-                    <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">{p.bio}</p>
+                    <p
+                      title={p.bio}
+                      className="text-xs text-slate-500 line-clamp-2 overflow-hidden text-ellipsis leading-[1.45] shrink-0"
+                    >
+                      {p.bio.replace(/\s+/g, ' ').trim()}
+                    </p>
                   )}
 
-                  {/* Services Table */}
+                  {/* Services Table: max 3 visible rows, vertical scroll if more */}
                   {p.services && p.services.length > 0 && (
-                    <div className="pt-3 border-t border-slate-200 space-y-2">
-                      <p className="swiss-label">Layanan & Tarif</p>
-                      <div className="divide-y divide-slate-100 border border-slate-200">
-                        {p.services.slice(0, 3).map((s) => (
+                    <div className="pt-2.5 border-t border-slate-200 space-y-1.5 min-h-0 flex-1 flex flex-col justify-end">
+                      <div className="flex items-center justify-between">
+                        <p className="swiss-label">Layanan & Tarif ({p.services.length})</p>
+                        {p.services.length > 3 && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                            Skrol ↓
+                          </span>
+                        )}
+                      </div>
+                      <div className="max-h-[108px] overflow-y-auto divide-y divide-slate-100 border border-slate-200">
+                        {p.services.map((s) => (
                           <div key={s.id} className="flex items-center justify-between px-2.5 py-2 text-xs bg-slate-50/50">
                             <span className="text-slate-700 font-medium truncate pr-2">{s.title}</span>
                             <span className="font-mono font-bold text-slate-900 shrink-0 swiss-tabular">
@@ -343,7 +357,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
 
                 <button
                   onClick={() => openBookingModal(p)}
-                  className="mt-5 w-full py-3 px-4 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-[0.07em] flex items-center justify-between transition-colors cursor-pointer min-h-[44px]"
+                  className="mt-4 w-full py-2.5 px-4 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-[0.07em] flex items-center justify-between transition-colors cursor-pointer min-h-[42px] shrink-0"
                 >
                   <span className="flex items-center gap-2">
                     <Calendar className="w-3.5 h-3.5" />

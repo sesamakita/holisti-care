@@ -698,6 +698,84 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
             />
           </div>
 
+          <div className="p-4 bg-slate-50 border border-slate-300 space-y-3">
+            <p className="swiss-label text-slate-800">Jadwal & Jam Praktek</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block swiss-label mb-1">Hari Praktek</label>
+                <input
+                  type="text"
+                  value={profileForm.schedule_info?.days || ''}
+                  onChange={(e) =>
+                    setProfileForm({
+                      ...profileForm,
+                      schedule_info: {
+                        ...(profileForm.schedule_info || {}),
+                        days: e.target.value
+                      }
+                    })
+                  }
+                  placeholder="cth: Senin - Sabtu"
+                  className="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block swiss-label mb-1">Jam Praktek</label>
+                <input
+                  type="text"
+                  value={profileForm.schedule_info?.hours || ''}
+                  onChange={(e) =>
+                    setProfileForm({
+                      ...profileForm,
+                      schedule_info: {
+                        ...(profileForm.schedule_info || {}),
+                        hours: e.target.value
+                      }
+                    })
+                  }
+                  placeholder="cth: 08:00 - 20:00"
+                  className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 bg-white"
+                />
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-4 pt-1">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(profileForm.schedule_info?.accepts_walkin)}
+                  onChange={(e) =>
+                    setProfileForm({
+                      ...profileForm,
+                      schedule_info: {
+                        ...(profileForm.schedule_info || {}),
+                        accepts_walkin: e.target.checked
+                      }
+                    })
+                  }
+                  className="w-4 h-4 accent-emerald-700"
+                />
+                <span>Terima Pasien Walk-In</span>
+              </label>
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(profileForm.schedule_info?.accepts_homecare)}
+                  onChange={(e) =>
+                    setProfileForm({
+                      ...profileForm,
+                      schedule_info: {
+                        ...(profileForm.schedule_info || {}),
+                        accepts_homecare: e.target.checked
+                      }
+                    })
+                  }
+                  className="w-4 h-4 accent-emerald-700"
+                />
+                <span>Terima Kunjungan Homecare</span>
+              </label>
+            </div>
+          </div>
+
           <div>
             <label className="block swiss-label mb-1">Bio / Deskripsi Layanan</label>
             <textarea
