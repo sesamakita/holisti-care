@@ -55,6 +55,12 @@ export async function getMyProvider(req, res) {
   }
 }
 
+function cleanNullableString(val) {
+  if (val === null || val === undefined) return null;
+  const trimmed = String(val).trim();
+  return trimmed === '' ? null : trimmed;
+}
+
 export async function updateMyProvider(req, res) {
   try {
     const provider = await ensureMyProvider(req);
@@ -75,23 +81,25 @@ export async function updateMyProvider(req, res) {
       is_active
     } = req.body || {};
 
-    const hasCredentials = Boolean((str_number ?? provider.str_number) || (sip_number ?? provider.sip_number));
+    const nextStr = str_number !== undefined ? cleanNullableString(str_number) : provider.str_number;
+    const nextSip = sip_number !== undefined ? cleanNullableString(sip_number) : provider.sip_number;
+    const hasCredentials = Boolean(nextStr || nextSip);
 
     const { data, error } = await req.db
       .from('providers')
       .update({
-        name: name?.trim() || provider.name,
+        name: cleanNullableString(name) || provider.name,
         provider_kind: provider_kind || provider.provider_kind,
-        specialty: specialty?.trim() || provider.specialty,
-        province: province !== undefined ? (province?.trim() || null) : provider.province,
-        city: city?.trim() || provider.city,
-        district: district?.trim() || provider.district,
-        village: village !== undefined ? (village?.trim() || null) : provider.village,
-        address: address !== undefined ? address.trim() : provider.address,
-        phone: phone !== undefined ? phone.trim() : provider.phone,
-        bio: bio !== undefined ? bio.trim() : provider.bio,
-        str_number: str_number !== undefined ? str_number.trim() : provider.str_number,
-        sip_number: sip_number !== undefined ? sip_number.trim() : provider.sip_number,
+        specialty: cleanNullableString(specialty) || provider.specialty,
+        province: province !== undefined ? cleanNullableString(province) : provider.province,
+        city: cleanNullableString(city) || provider.city,
+        district: cleanNullableString(district) || provider.district,
+        village: village !== undefined ? cleanNullableString(village) : provider.village,
+        address: address !== undefined ? cleanNullableString(address) : provider.address,
+        phone: phone !== undefined ? cleanNullableString(phone) : provider.phone,
+        bio: bio !== undefined ? cleanNullableString(bio) : provider.bio,
+        str_number: nextStr,
+        sip_number: nextSip,
         verification_status: hasCredentials ? 'verified' : 'pending',
         schedule_info: schedule_info || provider.schedule_info,
         is_active: is_active !== undefined ? Boolean(is_active) : provider.is_active,
