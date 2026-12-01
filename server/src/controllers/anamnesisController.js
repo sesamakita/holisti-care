@@ -73,8 +73,8 @@ export async function startSession(req, res) {
 
     sessions.set(sessionId, sessionData);
 
-    // Sinkronisasi awal ke Supabase
-    syncSessionToSupabase(sessionData, dbOpts).catch(err => console.error('Supabase sync error on start:', err));
+    // Sinkronisasi awal ke Supabase (await agar aman di Vercel Serverless)
+    await syncSessionToSupabase(sessionData, dbOpts).catch(err => console.error('Supabase sync error on start:', err));
 
     return res.json({
       success: true,
@@ -173,8 +173,8 @@ export async function handleMessage(req, res) {
       content: aiResult.nextQuestion || 'Apakah ada keluhan lain yang ingin disampaikan?'
     });
 
-    // Sinkronisasi ke Supabase
-    syncSessionToSupabase(session, { db: req.db }).catch(err => console.error('Supabase sync error on message:', err));
+    // Sinkronisasi ke Supabase (await agar aman di Vercel Serverless)
+    await syncSessionToSupabase(session, { db: req.db }).catch(err => console.error('Supabase sync error on message:', err));
 
     return res.json({
       success: true,
