@@ -10,11 +10,10 @@ import {
   X,
   CheckCircle2,
   Loader2,
-  ArrowUpRight,
-  Phone
+  ArrowUpRight
 } from 'lucide-react';
 import { apiListProviders, apiCreateBooking } from '../services/api';
-import { PROVIDER_KIND_MAP, formatRupiah, isHomecareKind } from '../utils/holisticareHelpers';
+import { PROVIDER_KIND_MAP, formatRupiah, isHomecareKind, formatRegencyDisplay } from '../utils/holisticareHelpers';
 import { ALL_INDONESIA_PROVINCES } from '../services/wilayahService';
 
 export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) {
@@ -301,8 +300,11 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   <div className="space-y-1 text-xs text-slate-600 leading-snug shrink-0">
                     <div className="flex items-center gap-2">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate font-medium text-slate-800">
-                        {[p.village, p.district, p.city, p.province].filter(Boolean).join(', ')}
+                      <span
+                        title={[p.village, p.district, p.city, p.province].filter(Boolean).join(', ')}
+                        className="truncate font-medium text-slate-800"
+                      >
+                        {formatRegencyDisplay(p.city, p.district)}
                       </span>
                     </div>
                     {p.schedule_info && (
@@ -311,12 +313,6 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                         <span className="font-mono text-[11px] truncate">
                           {p.schedule_info.days || 'Senin - Sabtu'} • {p.schedule_info.hours || '08:00 - 20:00'}
                         </span>
-                      </div>
-                    )}
-                    {p.phone && (
-                      <div className="flex items-center gap-2">
-                        <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="font-mono text-[11px] truncate">{p.phone}</span>
                       </div>
                     )}
                   </div>

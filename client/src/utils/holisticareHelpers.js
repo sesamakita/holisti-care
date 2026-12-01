@@ -31,3 +31,9 @@ export function formatRupiah(amount) {
 export function isHomecareKind(kind) {
   return kind === 'nurse_homecare' || kind === 'midwife_homecare';
 }
+
+export function formatRegencyDisplay(city, fallbackDistrict = '') {
+  const raw = (city || fallbackDistrict || '').trim();
+  if (!raw) return '-';
+  return raw.replace(/^(kabupaten|kab\.?)\s+/i, '').trim();
+}
