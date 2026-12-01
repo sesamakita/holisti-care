@@ -183,7 +183,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Cari nama, keahlian, desa..."
+              placeholder="Cari nama, terapi, jadwal, lokasi..."
               className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
             />
           </div>

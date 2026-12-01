@@ -3,6 +3,48 @@ import { supabase } from '../services/supabaseService.js';
 const CLINIC_KINDS = ['clinic', 'therapy', 'home_practice'];
 const HOMECARE_KINDS = ['nurse_homecare', 'midwife_homecare'];
 
+const PROVIDER_KIND_LABELS = {
+  clinic: 'Klinik Dokter Umum',
+  therapy: 'Klinik Terapi Holistik',
+  home_practice: 'Praktek Dokter Rumahan',
+  nurse_homecare: 'Perawat Homecare Lokal',
+  midwife_homecare: 'Bidan Homecare Lokal'
+};
+
+/**
+ * Mengumpulkan seluruh teks/kata kunci yang tampil pada card direktori publik
+ * sehingga pencarian `q` mencakup nama, kategori, spesialisasi, wilayah, jadwal, bio, STR/SIP, dan daftar layanan/terapi.
+ */
+function buildProviderSearchText(provider) {
+  const kindLabel = PROVIDER_KIND_LABELS[provider.provider_kind] || '';
+  const verifiedText = provider.verification_status === 'verified' ? 'str sip terverifikasi' : '';
+  const scheduleText = provider.schedule_info
+    ? `${provider.schedule_info.days || ''} ${provider.schedule_info.hours || ''}`
+    : '';
+  const servicesText = (provider.services || [])
+    .map((s) => `${s.title || ''} ${s.description || ''} ${s.service_mode || ''} ${s.price ?? ''}`)
+    .join(' ');
+
+  return [
+    provider.name,
+    provider.specialty,
+    provider.provider_kind,
+    kindLabel,
+    provider.bio,
+    provider.village,
+    provider.district,
+    provider.city,
+    provider.province,
+    provider.address,
+    scheduleText,
+    verifiedText,
+    servicesText
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+}
+
 /**
  * Direktori Publik: Mencari Klinik, Terapi, Praktek Rumahan, serta Perawat & Bidan Homecare Lokal
  */
@@ -45,23 +87,24 @@ export async function listProviders(req, res) {
       query = query.eq('verification_status', 'verified');
     }
 
-    if (q && q.trim() !== '') {
-      const term = q.trim();
-      query = query.or(
-        `name.ilike.%${term}%,specialty.ilike.%${term}%,bio.ilike.%${term}%,village.ilike.%${term}%,district.ilike.%${term}%,city.ilike.%${term}%,province.ilike.%${term}%`
-      );
-    }
-
     const { data, error } = await query;
     if (error) {
       console.warn('listProviders error:', error.message);
       return res.json({ success: true, providers: [] });
     }
 
-    const providers = (data || []).map((p) => ({
+    let providers = (data || []).map((p) => ({
       ...p,
       services: (p.services || []).filter((s) => s.is_active !== false)
     }));
+
+    if (q && q.trim() !== '') {
+      const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      providers = providers.filter((p) => {
+        const haystack = buildProviderSearchText(p);
+        return tokens.every((token) => haystack.includes(token));
+      });
+    }
 
     return res.json({ success: true, providers });
   } catch (err) {
