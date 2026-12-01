@@ -1,0 +1,347 @@
+/**
+ * Helper memastikan provider milik user sudah ada (auto-create jika belum)
+ */
+async function ensureMyProvider(req) {
+  if (req.provider) return req.provider;
+
+  const role = req.profile?.role;
+  const defaultKind = role === 'homecare' ? 'nurse_homecare' : 'clinic';
+
+  const { data, error } = await req.db
+    .from('providers')
+    .insert({
+      owner_id: req.user.id,
+      name: req.profile?.full_name || 'Praktek Baru',
+      provider_kind: defaultKind,
+      specialty: role === 'homecare' ? 'Perawat / Bidan Homecare' : 'Klinik & Praktek Umum',
+      city: req.profile?.city || 'Jakarta',
+      district: req.profile?.district || 'Pusat',
+      address: req.profile?.address || '',
+      phone: req.profile?.phone || '',
+      schedule_info: {
+        days: 'Senin - Sabtu',
+        hours: '08:00 - 20:00',
+        accepts_walkin: role !== 'homecare',
+        accepts_homecare: role === 'homecare'
+      }
+    })
+    .select()
+    .single();
+
+  if (error) throw error;
+  req.provider = data;
+  return data;
+}
+
+export async function getMyProvider(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { data: services } = await req.db
+      .from('services')
+      .select('*')
+      .eq('provider_id', provider.id)
+      .order('created_at', { ascending: false });
+
+    return res.json({
+      success: true,
+      provider,
+      services: services || []
+    });
+  } catch (err) {
+    console.error('getMyProvider error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function updateMyProvider(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const {
+      name,
+      provider_kind,
+      specialty,
+      city,
+      district,
+      address,
+      phone,
+      bio,
+      str_number,
+      sip_number,
+      schedule_info,
+      is_active
+    } = req.body || {};
+
+    const hasCredentials = Boolean((str_number ?? provider.str_number) || (sip_number ?? provider.sip_number));
+
+    const { data, error } = await req.db
+      .from('providers')
+      .update({
+        name: name?.trim() || provider.name,
+        provider_kind: provider_kind || provider.provider_kind,
+        specialty: specialty?.trim() || provider.specialty,
+        city: city?.trim() || provider.city,
+        district: district?.trim() || provider.district,
+        address: address !== undefined ? address.trim() : provider.address,
+        phone: phone !== undefined ? phone.trim() : provider.phone,
+        bio: bio !== undefined ? bio.trim() : provider.bio,
+        str_number: str_number !== undefined ? str_number.trim() : provider.str_number,
+        sip_number: sip_number !== undefined ? sip_number.trim() : provider.sip_number,
+        verification_status: hasCredentials ? 'verified' : 'pending',
+        schedule_info: schedule_info || provider.schedule_info,
+        is_active: is_active !== undefined ? Boolean(is_active) : provider.is_active,
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', provider.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return res.json({ success: true, provider: data });
+  } catch (err) {
+    console.error('updateMyProvider error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function upsertService(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { id, title, description, service_mode, price, duration_minutes, is_active } = req.body || {};
+
+    if (!title || title.trim() === '') {
+      return res.status(400).json({ success: false, message: 'Nama layanan wajib diisi.' });
+    }
+
+    const payload = {
+      provider_id: provider.id,
+      title: title.trim(),
+      description: description?.trim() || '',
+      service_mode: service_mode || (req.profile.role === 'homecare' ? 'homecare' : 'clinic'),
+      price: parseInt(price, 10) || 0,
+      duration_minutes: parseInt(duration_minutes, 10) || 30,
+      is_active: is_active !== undefined ? Boolean(is_active) : true
+    };
+    if (id) payload.id = id;
+
+    const { data, error } = await req.db
+      .from('services')
+      .upsert(payload)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return res.json({ success: true, service: data });
+  } catch (err) {
+    console.error('upsertService error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function deleteService(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { id } = req.params;
+    const { error } = await req.db
+      .from('services')
+      .delete()
+      .eq('id', id)
+      .eq('provider_id', provider.id);
+
+    if (error) throw error;
+    return res.json({ success: true, message: 'Layanan berhasil dihapus.' });
+  } catch (err) {
+    console.error('deleteService error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function getProviderBookings(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { date, status } = req.query;
+
+    let query = req.db
+      .from('bookings')
+      .select('*, services(id, title, price, service_mode), invoices(id, invoice_number, total_amount, payment_status, payment_method)')
+      .eq('provider_id', provider.id)
+      .order('scheduled_date', { ascending: false })
+      .order('created_at', { ascending: false });
+
+    if (date) query = query.eq('scheduled_date', date);
+    if (status && status !== 'all') query = query.eq('status', status);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    return res.json({ success: true, bookings: data || [] });
+  } catch (err) {
+    console.error('getProviderBookings error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function addWalkinBooking(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const {
+      patient_id,
+      patient_name,
+      patient_phone,
+      chief_complaint,
+      service_id,
+      scheduled_date
+    } = req.body || {};
+
+    if (!patient_name || !chief_complaint) {
+      return res.status(400).json({
+        success: false,
+        message: 'Nama pasien dan keluhan utama wajib diisi untuk antrean walk-in.'
+      });
+    }
+
+    const today = scheduled_date || new Date().toISOString().split('T')[0];
+
+    const { count } = await req.db
+      .from('bookings')
+      .select('*', { count: 'exact', head: true })
+      .eq('provider_id', provider.id)
+      .eq('scheduled_date', today);
+
+    const nextSeq = (count || 0) + 1;
+    const queueNumber = `A-${String(nextSeq).padStart(3, '0')}`;
+
+    const { data, error } = await req.db
+      .from('bookings')
+      .insert({
+        provider_id: provider.id,
+        service_id: service_id || null,
+        patient_id: patient_id || null,
+        booking_type: 'clinic_walkin',
+        queue_number: queueNumber,
+        patient_name: patient_name.trim(),
+        patient_phone: patient_phone?.trim() || null,
+        chief_complaint: chief_complaint.trim(),
+        scheduled_date: today,
+        scheduled_time: new Date().toTimeString().slice(0, 5),
+        status: 'accepted'
+      })
+      .select('*, services(id, title, price, service_mode)')
+      .single();
+
+    if (error) throw error;
+    return res.json({ success: true, booking: data });
+  } catch (err) {
+    console.error('addWalkinBooking error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function updateBookingStatus(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { id } = req.params;
+    const { status, notes, consultation_session_id } = req.body || {};
+
+    const updatePayload = { updated_at: new Date().toISOString() };
+    if (status) updatePayload.status = status;
+    if (notes !== undefined) updatePayload.notes = notes;
+    if (consultation_session_id) updatePayload.consultation_session_id = consultation_session_id;
+
+    const { data, error } = await req.db
+      .from('bookings')
+      .update(updatePayload)
+      .eq('id', id)
+      .eq('provider_id', provider.id)
+      .select('*, services(id, title, price, service_mode), invoices(id, invoice_number, total_amount, payment_status, payment_method)')
+      .single();
+
+    if (error) throw error;
+    return res.json({ success: true, booking: data });
+  } catch (err) {
+    console.error('updateBookingStatus error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function getProviderInvoices(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { data, error } = await req.db
+      .from('invoices')
+      .select('*, bookings(queue_number, booking_type, scheduled_date, status)')
+      .eq('provider_id', provider.id)
+      .order('created_at', { ascending: false });
+
+    if (error) throw error;
+    return res.json({ success: true, invoices: data || [] });
+  } catch (err) {
+    console.error('getProviderInvoices error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function createInvoice(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { booking_id, patient_user_id, patient_name, items, payment_method = 'cash', payment_status = 'unpaid' } = req.body || {};
+
+    if (!patient_name || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Nama pasien dan minimal 1 item layanan wajib diisi.'
+      });
+    }
+
+    const totalAmount = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0);
+    const invNumber = `INV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const { data, error } = await req.db
+      .from('invoices')
+      .insert({
+        invoice_number: invNumber,
+        booking_id: booking_id || null,
+        provider_id: provider.id,
+        patient_user_id: patient_user_id || null,
+        patient_name: patient_name.trim(),
+        items,
+        total_amount: totalAmount,
+        payment_status,
+        payment_method,
+        paid_at: payment_status === 'paid' ? new Date().toISOString() : null
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return res.json({ success: true, invoice: data });
+  } catch (err) {
+    console.error('createInvoice error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function markInvoicePaid(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { id } = req.params;
+    const { payment_method = 'cash' } = req.body || {};
+
+    const { data, error } = await req.db
+      .from('invoices')
+      .update({
+        payment_status: 'paid',
+        payment_method,
+        paid_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .eq('provider_id', provider.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+    return res.json({ success: true, invoice: data });
+  } catch (err) {
+    console.error('markInvoicePaid error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}

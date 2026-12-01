@@ -1,0 +1,19 @@
+{
+  "name": "holisticare-server",
+  "version": "2.0.0",
+  "description": "Backend API for HolistiCare Platform (Clinic, Home Practice, Homecare & Clinical AI Co-Pilot)",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.118.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "openai": "^4.86.1",
+    "uuid": "^11.1.0"
+  }
+}

@@ -1,0 +1,288 @@
+import { v4 as uuidv4 } from 'uuid';
+import { processAnamnesisTurn, generateSoapReport } from '../services/aiService.js';
+import { 
+  syncSessionToSupabase, 
+  fetchHistoryFromSupabase, 
+  fetchSessionDetailFromSupabase,
+  upsertPatient,
+  fetchPatientDetail
+} from '../services/supabaseService.js';
+
+// In-memory cache untuk performa tinggi selama sesi aktif
+const sessions = new Map();
+
+const DEFAULT_GREETING = 'Halo, selamat datang di sesi anamnesis klinis. Apa keluhan utama yang dirasakan pasien hari ini?';
+
+/**
+ * Memulai sesi wawancara klinis baru (dengan opsional data registrasi pasien & tanda vital)
+ */
+export async function startSession(req, res) {
+  try {
+    const { patientId, patientData, vitalSigns, bookingId } = req.body || {};
+    const sessionId = 'ses_' + uuidv4().substring(0, 8);
+    const dbOpts = { db: req.db, providerId: req.provider?.id || null };
+
+    let activePatient = null;
+
+    // 1. Jika ada patientId, ambil profil pasien dari Supabase
+    if (patientId) {
+      activePatient = await fetchPatientDetail(patientId, dbOpts);
+    } 
+    // 2. Jika ada patientData baru, simpan/daftarkan ke master data pasien
+    else if (patientData && patientData.name && patientData.name.trim() !== '') {
+      activePatient = await upsertPatient(patientData, dbOpts);
+    }
+
+    // 3. Susun sapaan awal yang personal dan kontekstual
+    let greeting = DEFAULT_GREETING;
+    if (activePatient) {
+      const panggilan = activePatient.gender === 'P' ? 'Ibu' : 'Bpk';
+      const umurStr = activePatient.age ? ` (${activePatient.age} th)` : '';
+      const tensiStr = vitalSigns?.systolic && vitalSigns?.diastolic ? `, tensi tercatat ${vitalSigns.systolic}/${vitalSigns.diastolic} mmHg` : '';
+      const pekerjaanStr = activePatient.occupation ? ` (${activePatient.occupation})` : '';
+
+      greeting = `Halo ${panggilan}. ${activePatient.name}${umurStr}. Pemeriksaan awal telah tercatat${tensiStr}${pekerjaanStr}. Apa keluhan utama yang Anda rasakan hari ini?`;
+    }
+
+    const sessionData = {
+      sessionId,
+      providerId: req.provider?.id || null,
+      bookingId: bookingId || null,
+      patientId: activePatient?.id || null,
+      patientInfo: activePatient || null,
+      vitalSigns: vitalSigns || null,
+      createdAt: new Date().toISOString(),
+      turn: 1,
+      isConcluded: false,
+      chiefComplaint: null,
+      history: [
+        {
+          role: 'assistant',
+          content: greeting
+        }
+      ],
+      liveAnalysis: {
+        identifiedSymptoms: [],
+        redFlagDetected: false,
+        redFlagDetails: null,
+        confidenceScore: 10,
+        currentHypotheses: []
+      },
+      urgencyLevel: 'routine'
+    };
+
+    sessions.set(sessionId, sessionData);
+
+    // Sinkronisasi awal ke Supabase
+    syncSessionToSupabase(sessionData, dbOpts).catch(err => console.error('Supabase sync error on start:', err));
+
+    return res.json({
+      success: true,
+      sessionId,
+      turn: 1,
+      greeting,
+      patient: activePatient,
+      vitalSigns: vitalSigns || null,
+      session: sessionData
+    });
+  } catch (error) {
+    console.error('Error startSession:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * Mengirim respon pasien dan mendapatkan evaluasi + 1 pertanyaan lanjutan
+ */
+export async function handleMessage(req, res) {
+  try {
+    const { sessionId, patientResponse, config } = req.body;
+
+    if (!sessionId) {
+      return res.status(400).json({ success: false, message: 'SessionId wajib diisi.' });
+    }
+
+    let session = sessions.get(sessionId);
+
+    // Jika sesi hilang dari memori (misal server direstart), coba pulihkan dari Supabase
+    if (!session) {
+      const restored = await fetchSessionDetailFromSupabase(sessionId);
+      if (restored) {
+        session = {
+          sessionId: restored.id,
+          patientId: restored.patient_id || null,
+          patientInfo: restored.patients || null,
+          vitalSigns: restored.vital_signs || null,
+          createdAt: restored.created_at,
+          turn: restored.turn,
+          isConcluded: restored.is_concluded,
+          chiefComplaint: restored.chief_complaint,
+          history: restored.history || [],
+          liveAnalysis: {
+            identifiedSymptoms: restored.identified_symptoms || [],
+            redFlagDetected: false,
+            redFlagDetails: null,
+            confidenceScore: 50,
+            currentHypotheses: restored.hypotheses || []
+          },
+          urgencyLevel: restored.urgency_level || 'routine',
+          soapReport: restored.soap_report || null
+        };
+        sessions.set(sessionId, session);
+      }
+    }
+
+    if (!session) {
+      return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan atau sudah berakhir. Silakan mulai sesi baru.' });
+    }
+
+    if (!patientResponse || typeof patientResponse !== 'string' || patientResponse.trim() === '') {
+      return res.status(400).json({ success: false, message: 'Respon pasien tidak boleh kosong.' });
+    }
+
+    const cleanResponse = patientResponse.trim();
+
+    // Catat keluhan utama jika ini respon pertama dari pasien
+    if (!session.chiefComplaint) {
+      session.chiefComplaint = cleanResponse;
+    }
+
+    // Tambahkan input pasien ke riwayat
+    session.history.push({
+      role: 'user',
+      content: cleanResponse
+    });
+
+    // Panggil AI untuk memproses giliran ini dengan konteks pasien & tensi
+    const aiResult = await processAnamnesisTurn({
+      conversationHistory: session.history,
+      patientResponse: cleanResponse,
+      patientProfile: session.patientInfo,
+      vitalSigns: session.vitalSigns,
+      overrideConfig: config || {}
+    });
+
+    session.turn += 1;
+    session.liveAnalysis = aiResult.liveAnalysis || session.liveAnalysis;
+    session.urgencyLevel = aiResult.urgencyLevel || session.urgencyLevel;
+    session.isConcluded = Boolean(aiResult.isConcluded);
+
+    // Simpan respon AI ke riwayat
+    session.history.push({
+      role: 'assistant',
+      content: aiResult.nextQuestion || 'Apakah ada keluhan lain yang ingin disampaikan?'
+    });
+
+    // Sinkronisasi ke Supabase
+    syncSessionToSupabase(session, { db: req.db }).catch(err => console.error('Supabase sync error on message:', err));
+
+    return res.json({
+      success: true,
+      sessionId,
+      turn: session.turn,
+      nextQuestion: aiResult.nextQuestion,
+      questionRationale: aiResult.questionRationale || null,
+      liveAnalysis: session.liveAnalysis,
+      urgencyLevel: session.urgencyLevel,
+      isConcluded: session.isConcluded
+    });
+  } catch (error) {
+    console.error('Error handleMessage:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * Menyimpulkan sesi dan menghasilkan SOAP Note
+ */
+export async function concludeSession(req, res) {
+  try {
+    const { sessionId, config } = req.body;
+
+    if (!sessionId) {
+      return res.status(400).json({ success: false, message: 'SessionId wajib diisi.' });
+    }
+
+    let session = sessions.get(sessionId);
+    if (!session) {
+      const restored = await fetchSessionDetailFromSupabase(sessionId);
+      if (restored) {
+        session = {
+          sessionId: restored.id,
+          patientId: restored.patient_id || null,
+          patientInfo: restored.patients || null,
+          vitalSigns: restored.vital_signs || null,
+          history: restored.history || [],
+          liveAnalysis: {
+            identifiedSymptoms: restored.identified_symptoms || [],
+            currentHypotheses: restored.hypotheses || []
+          }
+        };
+      }
+    }
+
+    if (!session) {
+      return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan.' });
+    }
+
+    const soapReport = await generateSoapReport({
+      conversationHistory: session.history,
+      patientProfile: session.patientInfo,
+      vitalSigns: session.vitalSigns,
+      overrideConfig: config || {}
+    });
+
+    session.isConcluded = true;
+    session.soapReport = soapReport;
+
+    // Simpan hasil final ke Supabase
+    await syncSessionToSupabase(session, { db: req.db });
+
+    return res.json({
+      success: true,
+      sessionId,
+      soapReport
+    });
+  } catch (error) {
+    console.error('Error concludeSession:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * Mengambil daftar riwayat rekam medis seluruh pasien dari Supabase
+ */
+export async function getHistory(req, res) {
+  try {
+    const history = await fetchHistoryFromSupabase(40, {
+      db: req.db,
+      providerId: req.provider?.id || null
+    });
+    return res.json({ success: true, history });
+  } catch (error) {
+    console.error('Error getHistory:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * Mengambil status/detail sesi saat ini
+ */
+export async function getSession(req, res) {
+  try {
+    const { sessionId } = req.params;
+    let session = sessions.get(sessionId);
+
+    if (!session) {
+      session = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
+    }
+
+    if (!session) {
+      return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan.' });
+    }
+
+    return res.json({ success: true, session });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}

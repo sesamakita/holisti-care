@@ -1,0 +1,317 @@
+/**
+ * Layanan komunikasi API ke backend Express HolistiCare
+ */
+
+const API_BASE = '/api/anamnesis';
+const PATIENTS_BASE = '/api/patients';
+const AUTH_BASE = '/api/auth';
+const DIRECTORY_BASE = '/api/directory';
+const PROVIDER_BASE = '/api/provider';
+const BOOKINGS_BASE = '/api/bookings';
+
+const AUTH_STORAGE_KEY = 'holisticare_auth_session';
+const AI_CONFIG_KEY = 'holisticare_ai_config';
+
+export function getSavedToken() {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed?.access_token || null;
+  } catch {
+    return null;
+  }
+}
+
+export function getSavedAuth() {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveAuthSession(data) {
+  if (!data) {
+    localStorage.removeItem(AUTH_STORAGE_KEY);
+    return;
+  }
+  localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify({
+    access_token: data.session?.access_token || data.access_token,
+    user: data.user,
+    profile: data.profile,
+    provider: data.provider || null
+  }));
+}
+
+export function clearAuthSession() {
+  localStorage.removeItem(AUTH_STORAGE_KEY);
+}
+
+function getHeaders(extra = {}) {
+  const headers = { 'Content-Type': 'application/json', ...extra };
+  const token = getSavedToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+async function requestJson(url, options = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: getHeaders(options.headers || {})
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.message || 'Terjadi kesalahan saat menghubungi server HolistiCare.');
+  }
+  return data;
+}
+
+// Helper membaca config AI dari localStorage
+export function getSavedConfig() {
+  try {
+    const raw = localStorage.getItem(AI_CONFIG_KEY) || localStorage.getItem('dokter_ai_config');
+    if (raw) {
+      return JSON.parse(raw);
+    }
+  } catch (e) {
+    console.error('Error reading localStorage config:', e);
+  }
+  return {
+    providerBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
+    apiKey: '',
+    model: 'gemini-2.5-flash'
+  };
+}
+
+export function saveConfig(config) {
+  localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(config));
+}
+
+/**
+ * ========================================================
+ * API AUTENTIKASI & PROFIL
+ * ========================================================
+ */
+
+export async function apiRegister(payload) {
+  const data = await requestJson(`${AUTH_BASE}/register`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  if (data.session) saveAuthSession(data);
+  return data;
+}
+
+export async function apiLogin(email, password) {
+  const data = await requestJson(`${AUTH_BASE}/login`, {
+    method: 'POST',
+    body: JSON.stringify({ email, password })
+  });
+  if (data.session) saveAuthSession(data);
+  return data;
+}
+
+export async function apiGetMe() {
+  return requestJson(`${AUTH_BASE}/me`);
+}
+
+export async function apiUpdateMe(payload) {
+  return requestJson(`${AUTH_BASE}/me`, {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  });
+}
+
+/**
+ * ========================================================
+ * API DIREKTORI PUBLIK (KLINIK, TERAPI & HOMECARE)
+ * ========================================================
+ */
+
+export async function apiListProviders(filters = {}) {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v !== undefined && v !== null && v !== '' && v !== 'all') {
+      params.set(k, String(v));
+    }
+  });
+  const qs = params.toString();
+  const data = await requestJson(`${DIRECTORY_BASE}/providers${qs ? `?${qs}` : ''}`);
+  return data.providers || [];
+}
+
+export async function apiGetProviderDetail(id) {
+  const data = await requestJson(`${DIRECTORY_BASE}/providers/${id}`);
+  return data.provider;
+}
+
+/**
+ * ========================================================
+ * API BOOKING PASIEN
+ * ========================================================
+ */
+
+export async function apiCreateBooking(payload) {
+  return requestJson(BOOKINGS_BASE, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiGetMyBookings() {
+  const data = await requestJson(`${BOOKINGS_BASE}/my`);
+  return data.bookings || [];
+}
+
+export async function apiCancelBooking(id) {
+  return requestJson(`${BOOKINGS_BASE}/${id}/cancel`, {
+    method: 'PATCH'
+  });
+}
+
+/**
+ * ========================================================
+ * API MANAJEMEN PROVIDER (KLINIK / PRAKTEK / HOMECARE)
+ * ========================================================
+ */
+
+export async function apiGetMyProvider() {
+  return requestJson(`${PROVIDER_BASE}/mine`);
+}
+
+export async function apiUpdateMyProvider(payload) {
+  return requestJson(`${PROVIDER_BASE}/mine`, {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiUpsertService(payload) {
+  return requestJson(`${PROVIDER_BASE}/services`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiDeleteService(id) {
+  return requestJson(`${PROVIDER_BASE}/services/${id}`, {
+    method: 'DELETE'
+  });
+}
+
+export async function apiGetProviderBookings(filters = {}) {
+  const params = new URLSearchParams();
+  Object.entries(filters).forEach(([k, v]) => {
+    if (v && v !== 'all') params.set(k, String(v));
+  });
+  const qs = params.toString();
+  const data = await requestJson(`${PROVIDER_BASE}/bookings${qs ? `?${qs}` : ''}`);
+  return data.bookings || [];
+}
+
+export async function apiAddWalkinBooking(payload) {
+  return requestJson(`${PROVIDER_BASE}/bookings/walkin`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiUpdateBookingStatus(id, payload) {
+  return requestJson(`${PROVIDER_BASE}/bookings/${id}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiGetProviderInvoices() {
+  const data = await requestJson(`${PROVIDER_BASE}/invoices`);
+  return data.invoices || [];
+}
+
+export async function apiCreateInvoice(payload) {
+  return requestJson(`${PROVIDER_BASE}/invoices`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiMarkInvoicePaid(id, payment_method = 'cash') {
+  return requestJson(`${PROVIDER_BASE}/invoices/${id}/pay`, {
+    method: 'PATCH',
+    body: JSON.stringify({ payment_method })
+  });
+}
+
+/**
+ * ========================================================
+ * API CLINICAL CO-PILOT AI (ANAMNESIS & SOAP)
+ * ========================================================
+ */
+
+export async function apiStartSession(payload = {}) {
+  return requestJson(`${API_BASE}/start`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiSendMessage(sessionId, patientResponse) {
+  const config = getSavedConfig();
+  return requestJson(`${API_BASE}/message`, {
+    method: 'POST',
+    body: JSON.stringify({ sessionId, patientResponse, config })
+  });
+}
+
+export async function apiConcludeSession(sessionId) {
+  const config = getSavedConfig();
+  return requestJson(`${API_BASE}/conclude`, {
+    method: 'POST',
+    body: JSON.stringify({ sessionId, config })
+  });
+}
+
+export async function apiGetHistory() {
+  const data = await requestJson(`${API_BASE}/history`);
+  return data.history || [];
+}
+
+export async function apiGetSessionDetail(sessionId) {
+  const data = await requestJson(`${API_BASE}/session/${sessionId}`);
+  return data.session;
+}
+
+/**
+ * ========================================================
+ * API MASTER DATA PASIEN
+ * ========================================================
+ */
+
+export async function apiGetPatients(searchQuery = '') {
+  const queryParam = searchQuery ? `?q=${encodeURIComponent(searchQuery)}` : '';
+  const data = await requestJson(`${PATIENTS_BASE}${queryParam}`);
+  return data.patients || [];
+}
+
+export async function apiGetPatientDetail(patientId) {
+  const data = await requestJson(`${PATIENTS_BASE}/${patientId}`);
+  return data.patient;
+}
+
+export async function apiSavePatient(patientData) {
+  const data = await requestJson(PATIENTS_BASE, {
+    method: 'POST',
+    body: JSON.stringify(patientData)
+  });
+  return data.patient;
+}
+
+export async function apiDeletePatient(patientId) {
+  return requestJson(`${PATIENTS_BASE}/${patientId}`, {
+    method: 'DELETE'
+  });
+}
