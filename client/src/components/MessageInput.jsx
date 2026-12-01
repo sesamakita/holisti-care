@@ -30,7 +30,7 @@ export default function MessageInput({ onSendMessage, disabled }) {
   return (
     <div className="p-4 bg-white border-t border-slate-200">
       <form onSubmit={handleSubmit} className="max-w-4xl mx-auto">
-        <div className="relative rounded-2xl border border-slate-300 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 bg-slate-50 transition-all shadow-xs">
+        <div className="relative rounded-none border border-slate-300 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 bg-slate-50 transition-all shadow-xs">
           <textarea
             ref={textareaRef}
             rows={2}
@@ -58,7 +58,7 @@ export default function MessageInput({ onSendMessage, disabled }) {
             <button
               type="submit"
               disabled={disabled || !text.trim()}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-none text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <span>Kirim</span>
               <Send className="w-3.5 h-3.5" />

@@ -76,34 +76,35 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50/70">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-3 sm:p-4 overflow-y-auto">
+      <div className="bg-white w-full max-w-lg border border-slate-900 shadow-2xl overflow-hidden my-auto">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-300 bg-slate-50">
           <div>
-            <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              {mode === 'login' ? 'Masuk ke HolistiCare' : 'Daftar Akun HolistiCare'}
-            </h2>
-            <p className="text-xs text-slate-500">
-              Akses portal pasien, manajemen klinik, atau layanan homecare lokal
+            <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-emerald-700">
+              Akses Akun HolistiCare
             </p>
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
+              {mode === 'login' ? 'Masuk ke Platform' : 'Registrasi Akun Baru'}
+            </h2>
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+            className="w-10 h-10 flex items-center justify-center border border-slate-300 bg-white text-slate-600 hover:bg-slate-900 hover:text-white cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Mode Tabs */}
-        <div className="grid grid-cols-2 gap-2 p-4 pb-0">
+        {/* Mode Grid Switch */}
+        <div className="grid grid-cols-2 border-b border-slate-300 divide-x divide-slate-300">
           <button
             type="button"
             onClick={() => { setMode('login'); setError(null); }}
-            className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+            className={`flex items-center justify-center gap-2 py-3 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer min-h-[44px] ${
               mode === 'login'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                ? 'bg-slate-900 text-white'
+                : 'bg-white text-slate-600 hover:bg-slate-50'
             }`}
           >
             <LogIn className="w-3.5 h-3.5" />
@@ -112,10 +113,10 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           <button
             type="button"
             onClick={() => { setMode('register'); setError(null); }}
-            className={`flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+            className={`flex items-center justify-center gap-2 py-3 text-xs font-bold uppercase tracking-wider transition-colors cursor-pointer min-h-[44px] ${
               mode === 'register'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                ? 'bg-slate-900 text-white'
+                : 'bg-white text-slate-600 hover:bg-slate-50'
             }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
@@ -123,15 +124,15 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-3.5 max-h-[75vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
           {error && (
-            <div className="flex items-start gap-2 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+            <div className="flex items-start gap-2.5 p-3 bg-rose-50 border border-rose-400 text-rose-800 text-xs leading-relaxed">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
           {infoMsg && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs">
+            <div className="p-3 bg-emerald-50 border border-emerald-400 text-emerald-900 text-xs leading-relaxed">
               {infoMsg}
             </div>
           )}
@@ -139,8 +140,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           {mode === 'register' && (
             <>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Daftar Sebagai</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <label className="block swiss-label mb-2">Daftar Sebagai</label>
+                <div className="grid grid-cols-1 sm:grid-cols-3 bg-slate-300 gap-px border border-slate-300">
                   {[
                     { id: 'patient', label: 'Pasien / Keluarga', icon: User },
                     { id: 'clinic', label: 'Klinik / Dokter / Terapi', icon: Building2 },
@@ -152,10 +153,10 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
                         key={r.id}
                         type="button"
                         onClick={() => handleRoleSelect(r.id)}
-                        className={`flex items-center gap-2 p-2.5 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer ${
+                        className={`flex items-center gap-2 p-3 text-left text-xs font-bold transition-colors cursor-pointer min-h-[44px] ${
                           role === r.id
-                            ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-2xs'
-                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-white text-slate-700 hover:bg-slate-50'
                         }`}
                       >
                         <Icon className="w-4 h-4 shrink-0" />
@@ -168,71 +169,71 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap *</label>
+                  <label className="block swiss-label mb-1">Nama Lengkap *</label>
                   <input
                     type="text"
                     required
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="cth: dr. Sinta Wijaya"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">No. HP / WhatsApp</label>
+                  <label className="block swiss-label mb-1">No. HP / WhatsApp</label>
                   <input
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="0812xxxx"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 focus:outline-none focus:border-emerald-700"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Kota / Kabupaten</label>
+                  <label className="block swiss-label mb-1">Kota / Kabupaten</label>
                   <input
                     type="text"
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     placeholder="cth: Bandung"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Kecamatan / Area</label>
+                  <label className="block swiss-label mb-1">Kecamatan / Area</label>
                   <input
                     type="text"
                     value={district}
                     onChange={(e) => setDistrict(e.target.value)}
                     placeholder="cth: Coblong"
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
                   />
                 </div>
               </div>
 
               {(role === 'clinic' || role === 'homecare') && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                  <p className="text-xs font-bold text-slate-700">Informasi Praktek & Kredensial</p>
+                <div className="p-4 bg-slate-50 border border-slate-300 space-y-3">
+                  <p className="swiss-label text-slate-800">Informasi Praktek & Kredensial</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Klinik / Praktek</label>
+                      <label className="block swiss-label mb-1">Nama Klinik / Praktek</label>
                       <input
                         type="text"
                         value={providerName}
                         onChange={(e) => setProviderName(e.target.value)}
                         placeholder={role === 'clinic' ? 'Klinik Sehat / Praktek dr. X' : 'Homecare Ns. Sari'}
-                        className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Kategori</label>
+                      <label className="block swiss-label mb-1">Kategori</label>
                       <select
                         value={providerKind}
                         onChange={(e) => setProviderKind(e.target.value)}
-                        className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
                       >
                         {filteredKinds.map((k) => (
                           <option key={k.value} value={k.value}>{k.label}</option>
@@ -242,33 +243,33 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Spesialisasi</label>
+                      <label className="block swiss-label mb-1">Spesialisasi</label>
                       <input
                         type="text"
                         value={specialty}
                         onChange={(e) => setSpecialty(e.target.value)}
                         placeholder="Umum / Luka / ANC"
-                        className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">No. STR</label>
+                      <label className="block swiss-label mb-1">No. STR</label>
                       <input
                         type="text"
                         value={strNumber}
                         onChange={(e) => setStrNumber(e.target.value)}
                         placeholder="Opsional"
-                        className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full px-3 py-2 text-sm font-mono border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">No. SIP</label>
+                      <label className="block swiss-label mb-1">No. SIP</label>
                       <input
                         type="text"
                         value={sipNumber}
                         onChange={(e) => setSipNumber(e.target.value)}
                         placeholder="Opsional"
-                        className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                        className="w-full px-3 py-2 text-sm font-mono border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
                       />
                     </div>
                   </div>
@@ -278,19 +279,19 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Email *</label>
+            <label className="block swiss-label mb-1">Email *</label>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nama@email.com"
-              className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">Password *</label>
+            <label className="block swiss-label mb-1">Password *</label>
             <input
               type="password"
               required
@@ -298,14 +299,14 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimal 6 karakter"
-              className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold text-xs uppercase tracking-[0.08em] flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[44px]"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
             <span>{mode === 'login' ? 'Masuk Sekarang' : 'Buat Akun HolistiCare'}</span>

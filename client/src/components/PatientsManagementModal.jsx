@@ -133,18 +133,18 @@ export default function PatientsManagementModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 md:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl overflow-hidden border border-slate-200 my-6 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[90vh]">
+      <div className="bg-white rounded-none shadow-2xl w-full max-w-5xl overflow-hidden border border-slate-200 my-6 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[90vh]">
         
         {/* Header Modal */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/90 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+            <div className="w-9 h-9 rounded-none bg-indigo-600 text-white flex items-center justify-center shadow-xs">
               <Users className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-slate-800">Manajemen Data Pasien & Rekam Medis</h2>
-                <span className="px-2 py-0.5 text-[10px] font-bold bg-indigo-100 text-indigo-800 rounded-full border border-indigo-200 uppercase tracking-wider">
+                <span className="px-2 py-0.5 text-[10px] font-bold bg-indigo-100 text-indigo-800 rounded-none border border-indigo-200 uppercase tracking-wider">
                   Master Database
                 </span>
               </div>
@@ -155,7 +155,7 @@ export default function PatientsManagementModal({
           <div className="flex items-center gap-2">
             <button
               onClick={() => setShowAddForm(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-2xs transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-none shadow-2xs transition-colors cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>+ Pasien Baru</span>
@@ -163,7 +163,7 @@ export default function PatientsManagementModal({
 
             <button
               onClick={onClose}
-              className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer ml-1"
+              className="text-slate-400 hover:text-slate-600 p-1.5 rounded-none hover:bg-slate-200/60 transition-colors cursor-pointer ml-1"
             >
               <X className="w-5 h-5" />
             </button>
@@ -192,7 +192,7 @@ export default function PatientsManagementModal({
                   placeholder="Nama Lengkap"
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
@@ -206,12 +206,12 @@ export default function PatientsManagementModal({
                     placeholder="Usia"
                     value={formData.age}
                     onChange={(e) => setFormData({ ...formData, age: e.target.value })}
-                    className="w-20 px-2.5 py-1.5 bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="w-20 px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <select
                     value={formData.gender}
                     onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                    className="flex-1 px-2 py-1.5 bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    className="flex-1 px-2 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
                     <option value="L">Laki-laki</option>
                     <option value="P">Perempuan</option>
@@ -226,7 +226,7 @@ export default function PatientsManagementModal({
                   placeholder="Supir, Staff IT, Buruh, IRT"
                   value={formData.occupation}
                   onChange={(e) => setFormData({ ...formData, occupation: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
@@ -237,7 +237,7 @@ export default function PatientsManagementModal({
                   placeholder="Alergi Penisilin, dll."
                   value={formData.allergies}
                   onChange={(e) => setFormData({ ...formData, allergies: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
@@ -248,7 +248,7 @@ export default function PatientsManagementModal({
                   placeholder="Maag, Hipertensi, Asma, Diabetes"
                   value={formData.chronic_conditions}
                   onChange={(e) => setFormData({ ...formData, chronic_conditions: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
 
@@ -256,14 +256,14 @@ export default function PatientsManagementModal({
                 <button
                   type="button"
                   onClick={() => setShowAddForm(false)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-200 text-slate-700 hover:bg-slate-300 font-semibold"
+                  className="px-3 py-1.5 rounded-none bg-slate-200 text-slate-700 hover:bg-slate-300 font-semibold"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-1.5 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 font-bold shadow-xs"
+                  className="px-4 py-1.5 rounded-none bg-indigo-600 text-white hover:bg-indigo-700 font-bold shadow-xs"
                 >
                   {saving ? 'Menyimpan...' : 'Simpan Data Pasien'}
                 </button>
@@ -285,7 +285,7 @@ export default function PatientsManagementModal({
                   placeholder="Cari pasien, no RM, pekerjaan..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 rounded-lg border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 rounded-none border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
             </div>
@@ -329,7 +329,7 @@ export default function PatientsManagementModal({
                     </div>
 
                     <div className="text-right shrink-0">
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold border border-slate-200">
+                      <span className="text-[10px] px-2 py-0.5 rounded-none bg-slate-100 text-slate-600 font-semibold border border-slate-200">
                         {visitCount} Kunjungan
                       </span>
                     </div>
@@ -350,11 +350,11 @@ export default function PatientsManagementModal({
               <div className="space-y-4">
                 
                 {/* Header Profil Pasien */}
-                <div className="p-4 rounded-xl bg-indigo-50/50 border border-indigo-100 flex items-start justify-between">
+                <div className="p-4 rounded-none bg-indigo-50/50 border border-indigo-100 flex items-start justify-between">
                   <div>
                     <div className="flex items-center gap-2.5">
                       <h3 className="text-base font-bold text-slate-900">{selectedPatient.name}</h3>
-                      <span className="text-xs font-mono font-bold px-2 py-0.5 bg-indigo-600 text-white rounded-md shadow-2xs">
+                      <span className="text-xs font-mono font-bold px-2 py-0.5 bg-indigo-600 text-white rounded-none shadow-2xs">
                         {selectedPatient.no_rm}
                       </span>
                     </div>
@@ -366,7 +366,7 @@ export default function PatientsManagementModal({
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => onStartConsultationForPatient(selectedPatient)}
-                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 rounded-none bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer"
                     >
                       <Stethoscope className="w-3.5 h-3.5" />
                       <span>Konsultasi Baru</span>
@@ -374,7 +374,7 @@ export default function PatientsManagementModal({
 
                     <button
                       onClick={() => handleDeletePatient(selectedPatient.id, selectedPatient.name)}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                      className="p-1.5 rounded-none text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                       title="Hapus data pasien"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -384,12 +384,12 @@ export default function PatientsManagementModal({
 
                 {/* Informasi Riwayat Klinis Pasien */}
                 <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="p-3 rounded-none bg-slate-50 border border-slate-200">
                     <span className="text-[11px] font-bold text-slate-500 block mb-0.5">Riwayat Penyakit Terdahulu:</span>
                     <p className="text-slate-800 font-medium">{selectedPatient.chronic_conditions || 'Tidak ada riwayat penyakit'}</p>
                   </div>
 
-                  <div className="p-3 rounded-lg bg-amber-50/60 border border-amber-200">
+                  <div className="p-3 rounded-none bg-amber-50/60 border border-amber-200">
                     <span className="text-[11px] font-bold text-amber-900 block mb-0.5">Riwayat Alergi Obat:</span>
                     <p className="text-amber-950 font-medium">{selectedPatient.allergies || 'Tidak ada riwayat alergi'}</p>
                   </div>
@@ -404,7 +404,7 @@ export default function PatientsManagementModal({
                   </div>
 
                   {(!selectedPatient.sessions || selectedPatient.sessions.length === 0) ? (
-                    <div className="py-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                    <div className="py-8 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-none">
                       Belum ada riwayat kunjungan untuk pasien ini. Klik <strong>"Konsultasi Baru"</strong> untuk memulai.
                     </div>
                   ) : (
@@ -428,7 +428,7 @@ export default function PatientsManagementModal({
                         return (
                           <div
                             key={sess.id}
-                            className="p-3 rounded-xl border border-slate-200 hover:border-slate-300 bg-slate-50/50 transition-colors text-xs space-y-1.5"
+                            className="p-3 rounded-none border border-slate-200 hover:border-slate-300 bg-slate-50/50 transition-colors text-xs space-y-1.5"
                           >
                             <div className="flex items-center justify-between">
                               <span className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
@@ -462,7 +462,7 @@ export default function PatientsManagementModal({
                               {sess.soap_report && (
                                 <button
                                   onClick={() => onOpenSoapReport(sess.soap_report)}
-                                  className="px-2.5 py-1 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white transition-colors flex items-center gap-1 cursor-pointer shrink-0"
+                                  className="px-2.5 py-1 text-xs font-semibold rounded-none bg-blue-600 hover:bg-blue-700 text-white transition-colors flex items-center gap-1 cursor-pointer shrink-0"
                                 >
                                   <FileText className="w-3 h-3" />
                                   <span>Buka SOAP</span>

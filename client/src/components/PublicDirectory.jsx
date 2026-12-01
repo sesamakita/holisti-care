@@ -10,7 +10,7 @@ import {
   X,
   CheckCircle2,
   Loader2,
-  Sparkles,
+  ArrowUpRight,
   Phone
 } from 'lucide-react';
 import { apiListProviders, apiCreateBooking } from '../services/api';
@@ -109,28 +109,50 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
   };
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 pb-24 md:pb-10 min-w-0">
-      {/* Hero Banner */}
-      <section className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-emerald-700 via-teal-700 to-cyan-800 text-white p-5 sm:p-8 shadow-lg">
-        <div className="max-w-3xl space-y-3">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs text-xs font-semibold text-emerald-50 border border-white/20">
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Platform Kesehatan Terpadu Daerah</span>
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 pb-24 md:pb-12 min-w-0">
+      {/* Swiss Editorial Hero Grid */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 border border-slate-300 bg-slate-300 gap-px">
+        <div className="lg:col-span-8 bg-white p-5 sm:p-8 flex flex-col justify-between gap-5">
+          <div className="space-y-3">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 bg-emerald-50 border border-emerald-300 text-[11px] font-bold uppercase tracking-[0.09em] text-emerald-800">
+              <span className="w-2 h-2 bg-emerald-600 inline-block"></span>
+              <span>Direktori Kesehatan Terpadu Daerah</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 tracking-tight leading-[1.15]">
+              Klinik Dokter, Terapi Holistik, Praktek Rumahan & Homecare Lokal
+            </h1>
+            <p className="text-sm text-slate-600 leading-relaxed max-w-2xl">
+              Temukan jadwal praktek dokter terdekat atau panggil perawat dan bidan bersertifikat STR/SIP langsung ke rumah Anda dengan tarif transparan.
+            </p>
           </div>
-          <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-tight">
-            Temukan Klinik, Praktek Dokter, Terapi & Perawat/Bidan Homecare Terdekat
-          </h1>
-          <p className="text-xs sm:text-sm text-emerald-50/90 leading-relaxed max-w-2xl">
-            Booking jadwal klinik atau panggil perawat dan bidan bersertifikat STR/SIP langsung ke rumah Anda.
-            Bagi tenaga medis, kelola antrean, rekam medis AI Co-Pilot, dan billing dalam satu platform.
-          </p>
+        </div>
+
+        <div className="lg:col-span-4 bg-slate-900 text-white p-5 sm:p-8 flex flex-col justify-between gap-4">
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-emerald-400">
+              Ekosistem HolistiCare
+            </p>
+            <p className="text-base sm:text-lg font-bold leading-snug">
+              Digitalisasi antrean pasien, rekam medis AI Co-Pilot, dan layanan homecare dalam satu grid.
+            </p>
+          </div>
+          <div className="grid grid-cols-2 border border-slate-700 divide-x divide-slate-700 text-xs">
+            <div className="p-3">
+              <span className="block text-[10px] uppercase tracking-wider text-slate-400">Layanan</span>
+              <span className="font-mono font-bold text-emerald-400">KLINIK & RUMAHAN</span>
+            </div>
+            <div className="p-3">
+              <span className="block text-[10px] uppercase tracking-wider text-slate-400">Kunjungan</span>
+              <span className="font-mono font-bold text-white">PERAWAT & BIDAN</span>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* Filter Bar */}
-      <section className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 shadow-2xs space-y-4 min-w-0">
-        {/* Category Pills */}
-        <div className="flex flex-wrap items-center gap-2">
+      {/* Swiss Filter Matrix */}
+      <section className="bg-white border border-slate-300 min-w-0">
+        {/* Category Bar */}
+        <div className="flex flex-wrap border-b border-slate-300 bg-slate-100 divide-x divide-y sm:divide-y-0 divide-slate-300">
           {[
             { id: 'all', label: 'Semua Layanan' },
             { id: 'clinics', label: 'Klinik & Praktek Dokter' },
@@ -140,10 +162,10 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
             <button
               key={tab.id}
               onClick={() => setGroupFilter(tab.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`flex-1 min-w-[140px] px-4 py-3 text-xs font-bold uppercase tracking-[0.05em] transition-colors cursor-pointer min-h-[44px] ${
                 groupFilter === tab.id
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
               {tab.label}
@@ -151,66 +173,74 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
           ))}
         </div>
 
-        {/* Search & Location Inputs */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        {/* Search & Location Grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 bg-slate-300 gap-px">
+          <div className="relative bg-white">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama, keahlian, layanan..."
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
             />
           </div>
-          <div className="relative">
-            <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative bg-white">
+            <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={cityFilter}
               onChange={(e) => setCityFilter(e.target.value)}
-              placeholder="Kota / Kabupaten (cth: Bandung)"
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              placeholder="Kota / Kabupaten"
+              className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
             />
           </div>
-          <div className="relative">
-            <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <div className="relative bg-white">
+            <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={districtFilter}
               onChange={(e) => setDistrictFilter(e.target.value)}
               placeholder="Kecamatan / Area lokal"
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
             />
           </div>
-          <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer select-none">
+          <label className="flex items-center gap-2.5 px-4 py-3 bg-white text-xs font-bold uppercase tracking-wider text-slate-700 cursor-pointer select-none min-h-[48px] hover:bg-slate-50">
             <input
               type="checkbox"
               checked={verifiedOnly}
               onChange={(e) => setVerifiedOnly(e.target.checked)}
-              className="rounded text-emerald-600 focus:ring-emerald-500"
+              className="w-4 h-4 accent-emerald-700"
             />
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>Hanya Terverifikasi STR/SIP</span>
+            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>Terverifikasi STR/SIP</span>
           </label>
         </div>
       </section>
 
-      {/* Results Grid */}
+      {/* Section Header */}
+      <div className="flex items-center justify-between border-b border-slate-300 pb-2.5">
+        <span className="swiss-label">Hasil Direktori Aktif</span>
+        <span className="font-mono text-xs font-bold text-slate-700 swiss-tabular">
+          {loading ? '...' : `${providers.length} TERSEDIA`}
+        </span>
+      </div>
+
+      {/* Results Swiss Hairline Grid */}
       {loading ? (
-        <div className="py-16 flex flex-col items-center justify-center text-slate-500 gap-2">
-          <Loader2 className="w-7 h-7 animate-spin text-emerald-600" />
-          <span className="text-sm font-medium">Memuat direktori layanan kesehatan...</span>
+        <div className="py-16 bg-white border border-slate-300 flex flex-col items-center justify-center text-slate-500 gap-2.5">
+          <Loader2 className="w-6 h-6 animate-spin text-emerald-700" />
+          <span className="text-xs font-bold uppercase tracking-wider">Memuat Direktori HolistiCare...</span>
         </div>
       ) : providers.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-2">
-          <p className="text-sm font-bold text-slate-700">Belum ada penyedia layanan yang cocok dengan filter Anda.</p>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Coba hapus filter kota/kecamatan, atau jika Anda dokter, terapis, perawat, maupun bidan, daftar sekarang untuk tampil di direktori daerah ini!
+        <div className="bg-white border border-slate-300 p-10 text-center space-y-2">
+          <p className="text-sm font-bold text-slate-800">Belum ada penyedia layanan yang cocok dengan filter Anda.</p>
+          <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+            Coba bersihkan filter kota/kecamatan, atau daftar sebagai Klinik, Dokter, Terapis, Perawat, maupun Bidan untuk tampil di direktori ini.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 bg-slate-300 gap-px border border-slate-300">
           {providers.map((p) => {
             const kindMeta = PROVIDER_KIND_MAP[p.provider_kind] || { label: p.provider_kind };
             const homecare = isHomecareKind(p.provider_kind);
@@ -219,75 +249,89 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
             return (
               <article
                 key={p.id}
-                className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col justify-between shadow-2xs hover:shadow-md hover:border-emerald-200 transition-all min-w-0"
+                className="bg-white p-5 sm:p-6 flex flex-col justify-between hover:bg-slate-50/70 transition-colors min-w-0"
               >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                <div className="space-y-4">
+                  {/* Top Meta Row */}
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200">
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.06em] border ${
                       homecare
-                        ? 'bg-teal-50 text-teal-700 border-teal-200'
-                        : 'bg-sky-50 text-sky-700 border-sky-200'
+                        ? 'bg-teal-50 text-teal-800 border-teal-300'
+                        : 'bg-slate-100 text-slate-800 border-slate-300'
                     }`}>
                       {homecare ? <HeartHandshake className="w-3.5 h-3.5" /> : <Building2 className="w-3.5 h-3.5" />}
                       {kindMeta.label}
                     </span>
 
                     {verified && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
                         <ShieldCheck className="w-3.5 h-3.5" />
                         STR/SIP
                       </span>
                     )}
                   </div>
 
+                  {/* Title & Specialty */}
                   <div>
-                    <h3 className="text-base font-bold text-slate-900 leading-snug">{p.name}</h3>
-                    <p className="text-xs font-semibold text-emerald-700 mt-0.5">{p.specialty}</p>
+                    <h3 className="text-lg font-extrabold text-slate-900 leading-snug tracking-tight">
+                      {p.name}
+                    </h3>
+                    <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 mt-1">
+                      {p.specialty}
+                    </p>
                   </div>
 
-                  <div className="space-y-1 text-xs text-slate-600">
-                    <div className="flex items-center gap-1.5">
+                  {/* Location & Schedule */}
+                  <div className="space-y-1.5 text-xs text-slate-600 leading-relaxed">
+                    <div className="flex items-center gap-2">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">{p.district}, {p.city}</span>
+                      <span className="truncate font-medium text-slate-800">{p.district}, {p.city}</span>
                     </div>
                     {p.schedule_info && (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span>{p.schedule_info.days} • {p.schedule_info.hours}</span>
+                        <span className="font-mono text-[11px]">{p.schedule_info.days} • {p.schedule_info.hours}</span>
                       </div>
                     )}
                     {p.phone && (
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
                         <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span>{p.phone}</span>
+                        <span className="font-mono text-[11px]">{p.phone}</span>
                       </div>
                     )}
                   </div>
 
                   {p.bio && (
-                    <p className="text-xs text-slate-500 line-clamp-2">{p.bio}</p>
+                    <p className="text-xs text-slate-500 line-clamp-2 leading-relaxed">{p.bio}</p>
                   )}
 
-                  {/* Services Preview */}
+                  {/* Services Table */}
                   {p.services && p.services.length > 0 && (
-                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Layanan & Tarif</p>
-                      {p.services.slice(0, 3).map((s) => (
-                        <div key={s.id} className="flex items-center justify-between text-xs">
-                          <span className="text-slate-700 font-medium truncate pr-2">{s.title}</span>
-                          <span className="font-bold text-slate-900 shrink-0">{formatRupiah(s.price)}</span>
-                        </div>
-                      ))}
+                    <div className="pt-3 border-t border-slate-200 space-y-2">
+                      <p className="swiss-label">Layanan & Tarif</p>
+                      <div className="divide-y divide-slate-100 border border-slate-200">
+                        {p.services.slice(0, 3).map((s) => (
+                          <div key={s.id} className="flex items-center justify-between px-2.5 py-2 text-xs bg-slate-50/50">
+                            <span className="text-slate-700 font-medium truncate pr-2">{s.title}</span>
+                            <span className="font-mono font-bold text-slate-900 shrink-0 swiss-tabular">
+                              {formatRupiah(s.price)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
 
                 <button
                   onClick={() => openBookingModal(p)}
-                  className="mt-4 w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  className="mt-5 w-full py-3 px-4 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-[0.07em] flex items-center justify-between transition-colors cursor-pointer min-h-[44px]"
                 >
-                  <Calendar className="w-3.5 h-3.5" />
-                  <span>{homecare ? 'Pesan Kunjungan Homecare' : 'Booking Jadwal Klinik'}</span>
+                  <span className="flex items-center gap-2">
+                    <Calendar className="w-3.5 h-3.5" />
+                    {homecare ? 'Pesan Homecare' : 'Booking Jadwal'}
+                  </span>
+                  <ArrowUpRight className="w-4 h-4" />
                 </button>
               </article>
             );
@@ -295,20 +339,20 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
         </div>
       )}
 
-      {/* Booking Modal */}
+      {/* Booking Modal (Swiss 0px) */}
       {selectedProvider && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white w-full max-w-lg rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto">
-            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white w-full max-w-lg border border-slate-900 shadow-2xl overflow-hidden my-auto">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-300 bg-slate-50">
               <div>
-                <h3 className="text-base font-bold text-slate-900">
-                  {isHomecareKind(selectedProvider.provider_kind) ? 'Pesan Homecare' : 'Booking Jadwal Praktek'}
-                </h3>
-                <p className="text-xs text-emerald-700 font-semibold">{selectedProvider.name}</p>
+                <p className="swiss-label text-emerald-700">
+                  {isHomecareKind(selectedProvider.provider_kind) ? 'Pemesanan Homecare' : 'Booking Antrean Klinik'}
+                </p>
+                <h3 className="text-base font-extrabold text-slate-900">{selectedProvider.name}</h3>
               </div>
               <button
                 onClick={() => setSelectedProvider(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 cursor-pointer"
+                className="w-10 h-10 flex items-center justify-center border border-slate-300 bg-white text-slate-600 hover:bg-slate-900 hover:text-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -316,12 +360,12 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
 
             {bookingSuccess ? (
               <div className="p-6 text-center space-y-4">
-                <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                <div className="w-12 h-12 bg-emerald-50 border border-emerald-400 text-emerald-700 flex items-center justify-center mx-auto">
                   <CheckCircle2 className="w-7 h-7" />
                 </div>
-                <div className="space-y-1">
-                  <h4 className="text-base font-bold text-slate-900">Permintaan Berhasil Dikirim!</h4>
-                  <p className="text-xs text-slate-600">
+                <div className="space-y-1.5">
+                  <h4 className="text-base font-extrabold text-slate-900">Permintaan Berhasil Dikirim</h4>
+                  <p className="text-xs text-slate-600 leading-relaxed">
                     {bookingSuccess.queue_number
                       ? `Nomor Antrean Estimasi Anda: ${bookingSuccess.queue_number}.`
                       : 'Permintaan homecare Anda telah diteruskan ke perawat/bidan terkait.'}
@@ -329,20 +373,20 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                 </div>
                 <button
                   onClick={() => setSelectedProvider(null)}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                  className="w-full py-3 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
                 >
                   Tutup
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleSubmitBooking} className="p-5 space-y-3.5 max-h-[75vh] overflow-y-auto">
+              <form onSubmit={handleSubmitBooking} className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
                 {!auth?.user && (
-                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-center justify-between gap-2">
+                  <div className="p-3 bg-amber-50 border border-amber-400 text-xs text-amber-900 flex items-center justify-between gap-2">
                     <span>Masuk terlebih dahulu untuk melacak status booking Anda.</span>
                     <button
                       type="button"
                       onClick={onOpenAuth}
-                      className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold shrink-0 cursor-pointer"
+                      className="px-3 py-1.5 bg-slate-900 text-white font-bold uppercase tracking-wider shrink-0 cursor-pointer"
                     >
                       Masuk
                     </button>
@@ -350,18 +394,18 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                 )}
 
                 {bookingError && (
-                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
+                  <div className="p-3 bg-rose-50 border border-rose-400 text-xs text-rose-800">
                     {bookingError}
                   </div>
                 )}
 
                 {selectedProvider.services?.length > 0 && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Pilih Layanan</label>
+                    <label className="block swiss-label mb-1">Pilih Layanan</label>
                     <select
                       value={selectedServiceId}
                       onChange={(e) => setSelectedServiceId(e.target.value)}
-                      className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
                     >
                       {selectedProvider.services.map((s) => (
                         <option key={s.id} value={s.id}>
@@ -374,80 +418,80 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Pasien *</label>
+                    <label className="block swiss-label mb-1">Nama Pasien *</label>
                     <input
                       type="text"
                       required
                       value={patientName}
                       onChange={(e) => setPatientName(e.target.value)}
-                      className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">No. HP / WhatsApp *</label>
+                    <label className="block swiss-label mb-1">No. HP / WhatsApp *</label>
                     <input
                       type="tel"
                       required
                       value={patientPhone}
                       onChange={(e) => setPatientPhone(e.target.value)}
-                      className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 focus:outline-none focus:border-emerald-700"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Tanggal *</label>
+                    <label className="block swiss-label mb-1">Tanggal *</label>
                     <input
                       type="date"
                       required
                       value={scheduledDate}
                       onChange={(e) => setScheduledDate(e.target.value)}
-                      className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 focus:outline-none focus:border-emerald-700"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Jam *</label>
+                    <label className="block swiss-label mb-1">Jam *</label>
                     <input
                       type="time"
                       required
                       value={scheduledTime}
                       onChange={(e) => setScheduledTime(e.target.value)}
-                      className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 focus:outline-none focus:border-emerald-700"
                     />
                   </div>
                 </div>
 
                 {isHomecareKind(selectedProvider.provider_kind) && (
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Alamat Lengkap Kunjungan *</label>
+                    <label className="block swiss-label mb-1">Alamat Lengkap Kunjungan *</label>
                     <textarea
                       required
                       rows={2}
                       value={patientAddress}
                       onChange={(e) => setPatientAddress(e.target.value)}
                       placeholder="Jalan, nomor rumah, RT/RW, patokan..."
-                      className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
                     />
                   </div>
                 )}
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Keluhan Utama / Kebutuhan Layanan *</label>
+                  <label className="block swiss-label mb-1">Keluhan Utama / Kebutuhan Layanan *</label>
                   <textarea
                     required
                     rows={3}
                     value={chiefComplaint}
                     onChange={(e) => setChiefComplaint(e.target.value)}
-                    placeholder="Jelaskan keluhan atau tindakan yang dibutuhkan (cth: ganti perban luka, kontrol kehamilan, nyeri punggung)..."
-                    className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    placeholder="Jelaskan keluhan atau tindakan yang dibutuhkan..."
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold text-xs uppercase tracking-[0.08em] flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[44px]"
                 >
                   {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
                   <span>Kirim Permintaan Booking</span>

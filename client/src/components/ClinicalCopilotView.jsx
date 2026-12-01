@@ -228,11 +228,11 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
       )}
 
       {/* Mobile / Tablet Pane Switcher */}
-      <div className="lg:hidden bg-white border-b border-slate-200 px-3 py-2 flex gap-2">
+      <div className="lg:hidden bg-white border-b border-slate-300 grid grid-cols-2 divide-x divide-slate-300">
         <button
           onClick={() => setMobilePane('chat')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
-            mobilePane === 'chat' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
+          className={`flex items-center justify-center gap-1.5 py-3 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px] ${
+            mobilePane === 'chat' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'
           }`}
         >
           <MessageSquare className="w-3.5 h-3.5" />
@@ -240,8 +240,8 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
         </button>
         <button
           onClick={() => setMobilePane('panel')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-bold cursor-pointer ${
-            mobilePane === 'panel' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600'
+          className={`flex items-center justify-center gap-1.5 py-3 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px] ${
+            mobilePane === 'panel' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600'
           }`}
         >
           <Activity className="w-3.5 h-3.5" />
@@ -250,11 +250,11 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
       </div>
 
       {/* Main 2-Column Workspace */}
-      <main className="flex-1 flex flex-col lg:flex-row max-w-7xl w-full mx-auto overflow-hidden">
+      <main className="flex-1 flex flex-col lg:flex-row max-w-7xl w-full mx-auto overflow-hidden border-x border-slate-300">
         <section
           className={`${
             mobilePane === 'chat' ? 'flex' : 'hidden lg:flex'
-          } flex-1 flex-col h-[calc(100vh-11.5rem)] md:h-[calc(100vh-8.5rem)] bg-white border-r border-slate-200`}
+          } flex-1 flex-col h-[calc(100vh-11.5rem)] md:h-[calc(100vh-8.5rem)] bg-white lg:border-r border-slate-300`}
         >
           <ChatWindow
             messages={messages}

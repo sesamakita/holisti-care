@@ -18,7 +18,7 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
           <Activity className="w-4 h-4 text-blue-600" />
           <h2 className="text-sm font-bold text-slate-800">Papan Pantau Medis</h2>
         </div>
-        <span className="text-[11px] text-slate-500 font-medium bg-slate-200/60 px-2 py-0.5 rounded-md">
+        <span className="text-[11px] text-slate-500 font-medium bg-slate-200/60 px-2 py-0.5 rounded-none">
           Live Chart
         </span>
       </div>
@@ -26,7 +26,7 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
       <div className="p-4 space-y-5 flex-1">
         {/* Red Flag Warning Box */}
         {redFlagDetected && (
-          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 animate-in fade-in slide-in-from-top-2">
+          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-none text-rose-800 animate-in fade-in slide-in-from-top-2">
             <div className="flex items-center gap-2 mb-1">
               <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0" />
               <span className="text-xs font-bold uppercase tracking-wider">Perhatian: Red Flag Terdeteksi!</span>
@@ -38,7 +38,7 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
         )}
 
         {/* Confidence Meter */}
-        <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5">
+        <div className="bg-slate-50 border border-slate-200/80 rounded-none p-3.5">
           <div className="flex items-center justify-between text-xs mb-1.5">
             <span className="font-semibold text-slate-700 flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5 text-blue-500" />
@@ -46,9 +46,9 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
             </span>
             <span className="font-bold text-blue-600">{confidenceScore}%</span>
           </div>
-          <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
+          <div className="w-full bg-slate-200 h-2 rounded-none overflow-hidden">
             <div
-              className={`h-full transition-all duration-500 rounded-full ${
+              className={`h-full transition-all duration-500 rounded-none ${
                 confidenceScore >= 80 ? 'bg-emerald-500' : confidenceScore >= 50 ? 'bg-blue-500' : 'bg-amber-500'
               }`}
               style={{ width: `${Math.min(100, Math.max(5, confidenceScore))}%` }}
@@ -70,7 +70,7 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
             Gejala Terkonfirmasi ({identifiedSymptoms.length})
           </h3>
           {identifiedSymptoms.length === 0 ? (
-            <div className="text-xs text-slate-400 italic p-3 bg-slate-50 rounded-lg border border-dashed border-slate-200 text-center">
+            <div className="text-xs text-slate-400 italic p-3 bg-slate-50 rounded-none border border-dashed border-slate-200 text-center">
               Belum ada data gejala terkonfirmasi.
             </div>
           ) : (
@@ -78,7 +78,7 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
               {identifiedSymptoms.map((symptom, idx) => (
                 <span
                   key={idx}
-                  className="text-xs font-medium bg-blue-50 text-blue-700 px-2.5 py-1 rounded-lg border border-blue-200/60"
+                  className="text-xs font-medium bg-blue-50 text-blue-700 px-2.5 py-1 rounded-none border border-blue-200/60"
                 >
                   {symptom}
                 </span>
@@ -93,7 +93,7 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
             Dugaan Penyakit (Diferensial Diagnosis)
           </h3>
           {currentHypotheses.length === 0 ? (
-            <div className="text-xs text-slate-400 italic p-3 bg-slate-50 rounded-lg border border-dashed border-slate-200 text-center">
+            <div className="text-xs text-slate-400 italic p-3 bg-slate-50 rounded-none border border-dashed border-slate-200 text-center">
               Menunggu keluhan awal untuk memetakan diferensial diagnosis...
             </div>
           ) : (
@@ -101,15 +101,15 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
               {currentHypotheses.map((item, idx) => (
                 <div
                   key={idx}
-                  className="bg-slate-50/90 border border-slate-200/90 rounded-xl p-3 hover:border-slate-300 transition-colors"
+                  className="bg-slate-50/90 border border-slate-200/90 rounded-none p-3 hover:border-slate-300 transition-colors"
                 >
                   <div className="flex items-center justify-between text-xs mb-1">
                     <span className="font-semibold text-slate-800">{item.disease}</span>
                     <span className="font-mono font-bold text-slate-700">{item.probability}%</span>
                   </div>
-                  <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden mb-1.5">
+                  <div className="w-full bg-slate-200 h-1.5 rounded-none overflow-hidden mb-1.5">
                     <div
-                      className="bg-blue-600 h-full rounded-full transition-all duration-500"
+                      className="bg-blue-600 h-full rounded-none transition-all duration-500"
                       style={{ width: `${item.probability}%` }}
                     ></div>
                   </div>
@@ -128,7 +128,7 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
         <button
           onClick={onConclude}
           disabled={loadingConclude}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-none text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
         >
           <FileText className="w-4 h-4" />
           <span>{loadingConclude ? 'Menyusun Resume SOAP...' : 'Buat Resume Medis (SOAP)'}</span>

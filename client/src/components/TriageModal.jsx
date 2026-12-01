@@ -103,12 +103,12 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 md:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200 my-6 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[92vh]">
+      <div className="bg-white rounded-none shadow-2xl w-full max-w-2xl overflow-hidden border border-slate-200 my-6 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[92vh]">
         
         {/* Header Modal */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/90 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
+            <div className="w-9 h-9 rounded-none bg-blue-600 text-white flex items-center justify-center shadow-xs">
               <HeartPulse className="w-5 h-5" />
             </div>
             <div>
@@ -119,7 +119,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
 
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-200/60 transition-colors cursor-pointer"
+            className="text-slate-400 hover:text-slate-600 p-1.5 rounded-none hover:bg-slate-200/60 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -130,7 +130,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
           <button
             type="button"
             onClick={() => setActiveTab('existing')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-none text-xs font-semibold transition-all cursor-pointer ${
               activeTab === 'existing'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -143,7 +143,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
           <button
             type="button"
             onClick={() => setActiveTab('new')}
-            className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-none text-xs font-semibold transition-all cursor-pointer ${
               activeTab === 'new'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -167,11 +167,11 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                   placeholder="Cari nama pasien, No. RM, atau pekerjaan..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 rounded-xl border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full pl-9 pr-4 py-2 text-xs bg-slate-50 rounded-none border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
-              <div className="border border-slate-200 rounded-xl max-h-[170px] overflow-y-auto divide-y divide-slate-100">
+              <div className="border border-slate-200 rounded-none max-h-[170px] overflow-y-auto divide-y divide-slate-100">
                 {loadingPatients ? (
                   <div className="p-4 text-center text-xs text-slate-400">Memuat database pasien...</div>
                 ) : filteredPatients.length === 0 ? (
@@ -208,7 +208,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
               </div>
 
               {selectedPatient && (
-                <div className="p-3 bg-blue-50/60 rounded-xl border border-blue-200 text-xs text-blue-900 flex items-start gap-2">
+                <div className="p-3 bg-blue-50/60 rounded-none border border-blue-200 text-xs text-blue-900 flex items-start gap-2">
                   <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                   <div>
                     <span className="font-bold block">Pasien Terpilih: {selectedPatient.name} ({selectedPatient.no_rm})</span>
@@ -232,7 +232,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                   placeholder="Contoh: Bpk. Bambang Subagyo"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 rounded-lg border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 bg-slate-50 rounded-none border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
@@ -246,7 +246,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                   placeholder="Contoh: 48"
                   value={newAge}
                   onChange={(e) => setNewAge(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 rounded-lg border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 bg-slate-50 rounded-none border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
@@ -255,7 +255,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                 <select
                   value={newGender}
                   onChange={(e) => setNewGender(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 rounded-lg border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 bg-slate-50 rounded-none border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <option value="L">Laki-laki (Pria)</option>
                   <option value="P">Perempuan (Wanita)</option>
@@ -271,7 +271,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                   placeholder="Contoh: Supir Bus Malam (duduk > 10 jam/hari), Staff IT, Buruh Bangunan"
                   value={newOccupation}
                   onChange={(e) => setNewOccupation(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 rounded-lg border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 bg-slate-50 rounded-none border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
@@ -282,7 +282,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                   placeholder="Contoh: Alergi Penisilin / NSAID"
                   value={newAllergies}
                   onChange={(e) => setNewAllergies(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 rounded-lg border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 bg-slate-50 rounded-none border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
@@ -293,14 +293,14 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                   placeholder="Contoh: Maag kronis, Asma, Diabetes"
                   value={newChronic}
                   onChange={(e) => setNewChronic(e.target.value)}
-                  className="w-full px-3 py-2 bg-slate-50 rounded-lg border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full px-3 py-2 bg-slate-50 rounded-none border border-slate-200 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
           )}
 
           {/* SECTION: TANDA-TANDA VITAL AWAL HARI INI */}
-          <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+          <div className="p-4 rounded-none bg-slate-50 border border-slate-200 space-y-3">
             <div className="flex items-center gap-2 font-bold text-slate-800 text-xs uppercase tracking-wider">
               <Activity className="w-4 h-4 text-rose-600" />
               <span>Tanda Vital Awal Hari Ini (Hasil Tensimeter / Triase)</span>
@@ -315,7 +315,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                     placeholder="120"
                     value={systolic}
                     onChange={(e) => setSystolic(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold text-slate-800"
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold text-slate-800"
                   />
                   <span className="text-[10px] text-slate-400 ml-1">mmHg</span>
                 </div>
@@ -329,7 +329,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                     placeholder="80"
                     value={diastolic}
                     onChange={(e) => setDiastolic(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold text-slate-800"
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:outline-none font-bold text-slate-800"
                   />
                   <span className="text-[10px] text-slate-400 ml-1">mmHg</span>
                 </div>
@@ -343,7 +343,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                     placeholder="80"
                     value={heartRate}
                     onChange={(e) => setHeartRate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                   <span className="text-[10px] text-slate-400 ml-1">bpm</span>
                 </div>
@@ -358,7 +358,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                     placeholder="36.5"
                     value={temperature}
                     onChange={(e) => setTemperature(e.target.value)}
-                    className="w-full px-2.5 py-1.5 bg-white rounded-lg border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:outline-none"
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:ring-2 focus:ring-blue-500 focus:outline-none"
                   />
                   <span className="text-[10px] text-slate-400 ml-1">°C</span>
                 </div>
@@ -383,13 +383,13 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-none transition-colors cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
+                className="px-5 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-none shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Mulai Wawancara Klinis</span>
                 <ArrowRight className="w-4 h-4" />

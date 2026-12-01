@@ -9,8 +9,29 @@
   }
 
   body {
-    @apply bg-slate-50 text-slate-900 antialiased font-sans;
+    @apply bg-[#F8FAFC] text-slate-900 antialiased font-sans tracking-[-0.01em];
   }
+
+  /* Swiss Clinical Grid 0px discipline: ensure crisp square geometry on native controls */
+  input,
+  select,
+  textarea,
+  button {
+    border-radius: 0;
+  }
+}
+
+/* Hairline Swiss Grid helper */
+.swiss-grid-container {
+  @apply bg-slate-300 gap-px border border-slate-300;
+}
+
+.swiss-label {
+  @apply text-[11px] font-bold uppercase tracking-[0.08em] text-slate-500;
+}
+
+.swiss-tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 .no-scrollbar::-webkit-scrollbar {

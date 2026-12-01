@@ -60,7 +60,7 @@ export default function SettingsModal({ isOpen, onClose }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
-      <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-none shadow-xl w-full max-w-lg overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/70">
           <div className="flex items-center gap-2">
@@ -69,7 +69,7 @@ export default function SettingsModal({ isOpen, onClose }) {
           </div>
           <button
             onClick={onClose}
-            className="text-slate-400 hover:text-slate-600 p-1 rounded-lg hover:bg-slate-200/60 transition-colors"
+            className="text-slate-400 hover:text-slate-600 p-1 rounded-none hover:bg-slate-200/60 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -88,7 +88,7 @@ export default function SettingsModal({ isOpen, onClose }) {
                   type="button"
                   key={idx}
                   onClick={() => handleApplyPreset(p)}
-                  className="text-left text-xs p-2 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 transition-all cursor-pointer"
+                  className="text-left text-xs p-2 rounded-none border border-slate-200 hover:border-blue-400 hover:bg-blue-50/50 transition-all cursor-pointer"
                 >
                   <div className="font-medium text-slate-800 truncate">{p.name}</div>
                   <div className="text-[11px] text-slate-500 font-mono truncate">{p.model}</div>
@@ -111,7 +111,7 @@ export default function SettingsModal({ isOpen, onClose }) {
               onChange={(e) => setBaseUrl(e.target.value)}
               placeholder="https://generativelanguage.googleapis.com/v1beta/openai/"
               required
-              className="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-slate-50"
+              className="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-slate-50"
             />
           </div>
 
@@ -127,7 +127,7 @@ export default function SettingsModal({ isOpen, onClose }) {
               onChange={(e) => setModel(e.target.value)}
               placeholder="gemini-2.5-flash atau gpt-4o-mini"
               required
-              className="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-slate-50"
+              className="w-full text-xs font-mono px-3 py-2 border border-slate-300 rounded-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-slate-50"
             />
           </div>
 
@@ -143,7 +143,7 @@ export default function SettingsModal({ isOpen, onClose }) {
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
                 placeholder="Masukkan API key Anda di sini..."
-                className="w-full text-xs font-mono px-3 py-2 pr-9 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-slate-50"
+                className="w-full text-xs font-mono px-3 py-2 pr-9 border border-slate-300 rounded-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 bg-slate-50"
               />
               <button
                 type="button"
@@ -164,13 +164,13 @@ export default function SettingsModal({ isOpen, onClose }) {
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              className="px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-none transition-colors cursor-pointer"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors cursor-pointer shadow-sm shadow-blue-200"
+              className="flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-none transition-colors cursor-pointer shadow-sm shadow-blue-200"
             >
               {savedSuccess ? (
                 <>
