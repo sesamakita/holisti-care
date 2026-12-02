@@ -84,6 +84,8 @@ export async function updateMyProvider(req, res) {
       str_number,
       sip_number,
       schedule_info,
+      homecare_fee,
+      homecare_coverage,
       is_active
     } = req.body || {};
 
@@ -108,6 +110,8 @@ export async function updateMyProvider(req, res) {
         sip_number: nextSip,
         verification_status: hasCredentials ? 'verified' : 'pending',
         schedule_info: schedule_info || provider.schedule_info,
+        homecare_fee: homecare_fee !== undefined ? Math.max(0, parseInt(homecare_fee, 10) || 0) : (provider.homecare_fee || 0),
+        homecare_coverage: homecare_coverage !== undefined ? cleanNullableString(homecare_coverage) : provider.homecare_coverage,
         is_active: is_active !== undefined ? Boolean(is_active) : provider.is_active,
         updated_at: new Date().toISOString()
       })
@@ -270,11 +274,54 @@ export async function updateBookingStatus(req, res) {
   try {
     const provider = await ensureMyProvider(req);
     const { id } = req.params;
-    const { status, notes, consultation_session_id } = req.body || {};
+    const { status, notes, rejection_reason, checkin_pin, consultation_session_id } = req.body || {};
+
+    const { data: existing, error: fetchErr } = await req.db
+      .from('bookings')
+      .select('*')
+      .eq('id', id)
+      .eq('provider_id', provider.id)
+      .single();
+
+    if (fetchErr || !existing) {
+      return res.status(404).json({ success: false, message: 'Data booking tidak ditemukan.' });
+    }
+
+    if (status === 'cancelled' && (!rejection_reason || !rejection_reason.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Alasan penolakan/pembatalan wajib diisi agar pasien mendapat kejelasan.'
+      });
+    }
+
+    if (
+      status === 'in_progress' &&
+      existing.booking_type === 'homecare_visit' &&
+      existing.checkin_pin &&
+      checkin_pin &&
+      String(checkin_pin).trim() !== String(existing.checkin_pin).trim()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: 'PIN Kedatangan tidak cocok dengan kode yang dimiliki pasien.'
+      });
+    }
+
+    if (status === 'completed' && existing.booking_type === 'homecare_visit') {
+      const hasNotes = Boolean((notes !== undefined ? notes : existing.notes)?.trim());
+      const hasSession = Boolean(consultation_session_id || existing.consultation_session_id);
+      if (!hasNotes && !hasSession) {
+        return res.status(400).json({
+          success: false,
+          message: 'Kunjungan homecare wajib memiliki catatan tindakan/tanda vital atau sesi Co-Pilot sebelum diselesaikan.'
+        });
+      }
+    }
 
     const updatePayload = { updated_at: new Date().toISOString() };
     if (status) updatePayload.status = status;
     if (notes !== undefined) updatePayload.notes = notes;
+    if (rejection_reason !== undefined) updatePayload.rejection_reason = rejection_reason.trim() || null;
     if (consultation_session_id) updatePayload.consultation_session_id = consultation_session_id;
 
     const { data, error } = await req.db

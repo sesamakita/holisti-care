@@ -226,6 +226,10 @@ export async function syncSessionToSupabase(sessionData, { db = supabase } = {})
       hypotheses: sessionData.liveAnalysis?.currentHypotheses || [],
       history: sessionData.history || [],
       soap_report: sessionData.soapReport || null,
+      is_locked: Boolean(sessionData.isLocked),
+      locked_at: sessionData.lockedAt || null,
+      locked_by: sessionData.lockedBy || null,
+      addendums: sessionData.addendums || [],
       updated_at: new Date().toISOString()
     };
 
@@ -250,7 +254,7 @@ export async function fetchHistoryFromSupabase(limit = 40, { db = supabase, prov
   try {
     let query = db
       .from('consultation_sessions')
-      .select('id, created_at, updated_at, turn, urgency_level, is_concluded, chief_complaint, vital_signs, identified_symptoms, hypotheses, soap_report, patient_id, provider_id, booking_id, patients(id, no_rm, name, age, gender, occupation)')
+      .select('id, created_at, updated_at, turn, urgency_level, is_concluded, is_locked, locked_at, locked_by, addendums, chief_complaint, vital_signs, identified_symptoms, hypotheses, soap_report, patient_id, provider_id, booking_id, patients(id, no_rm, name, age, gender, occupation)')
       .order('created_at', { ascending: false })
       .limit(limit);
 

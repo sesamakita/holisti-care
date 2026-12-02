@@ -1,20 +1,79 @@
 import React, { useState } from 'react';
-import { 
-  X, Copy, Check, Printer, FileText, Pill, Activity, 
-  Sparkles, Leaf, ShieldAlert, AlertCircle, Info, Stethoscope, 
-  ChevronRight, CalendarCheck, MapPin, Eye, EyeOff
+import {
+  X, Copy, Check, Printer, FileText, Pill, Activity,
+  Sparkles, Leaf, ShieldAlert, AlertCircle, Stethoscope,
+  CalendarCheck, MapPin, Eye, EyeOff, Lock, Receipt, MessageSquarePlus
 } from 'lucide-react';
 import BodyMapVisualizer from './BodyMapVisualizer.jsx';
 
-export default function SoapModal({ isOpen, onClose, soapReport }) {
+export default function SoapModal({
+  isOpen,
+  onClose,
+  soapReport,
+  sessionId = null,
+  isLocked = false,
+  lockedAt = null,
+  lockedBy = null,
+  addendums = [],
+  onLockSession = null,
+  onAddAddendum = null,
+  bookingId = null,
+  onCompleteAndInvoice = null
+}) {
   const [copied, setCopied] = useState(false);
+  const [copiedPatient, setCopiedPatient] = useState(false);
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'farmasi' | 'bekam' | 'akupunktur' | 'herbal'
   const [showBodyMap, setShowBodyMap] = useState(true);
+  const [addendumText, setAddendumText] = useState('');
+  const [submittingLock, setSubmittingLock] = useState(false);
+  const [submittingAddendum, setSubmittingAddendum] = useState(false);
 
   if (!isOpen || !soapReport) return null;
 
   const plan = soapReport.plan || {};
   const integratif = plan.terapiIntegratif;
+  const patientSummary = soapReport.patientSummary || null;
+
+  const handleCopyPatientSummary = () => {
+    if (!patientSummary) return;
+    const lines = [
+      'RINGKASAN ANJURAN PERAWATAN DI RUMAH (HOLISTICARE)',
+      patientSummary.ringkasan || '-',
+      '',
+      'ANJURAN PERAWATAN:',
+      ...(patientSummary.anjuranRumah || []).map((a) => `• ${a}`),
+      '',
+      `TANDA WASPADA (SEGERA KE IGD): ${patientSummary.tandaWaspada || '-'}`
+    ];
+    navigator.clipboard.writeText(lines.join('\n'));
+    setCopiedPatient(true);
+    setTimeout(() => setCopiedPatient(false), 2000);
+  };
+
+  const handleLockClick = async () => {
+    if (!onLockSession || isLocked) return;
+    if (!window.confirm('Kunci & tandatangani rekam medis SOAP ini? Setelah dikunci, isi utama SOAP tidak dapat diubah lagi.')) {
+      return;
+    }
+    setSubmittingLock(true);
+    try {
+      await onLockSession();
+    } finally {
+      setSubmittingLock(false);
+    }
+  };
+
+  const handleAddendumSubmit = async (e) => {
+    e.preventDefault();
+    if (!onAddAddendum || !addendumText.trim()) return;
+    setSubmittingAddendum(true);
+    try {
+      await onAddAddendum(addendumText.trim());
+      setAddendumText('');
+    } finally {
+      setSubmittingAddendum(false);
+    }
+  };
 
   const handleCopy = () => {
     let text = `
@@ -110,7 +169,26 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {sessionId && onLockSession && (
+              isLocked ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Terkunci{lockedBy ? ` • ${lockedBy}` : ''}</span>
+                </span>
+              ) : (
+                <button
+                  onClick={handleLockClick}
+                  disabled={submittingLock}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-white bg-slate-900 hover:bg-emerald-700 transition-colors cursor-pointer"
+                  title="Tandatangani dan kunci rekam medis SOAP"
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{submittingLock ? 'Mengunci...' : 'Sign & Lock'}</span>
+                </button>
+              )
+            )}
+
             <button
               onClick={handleCopy}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-none shadow-2xs transition-colors cursor-pointer"
@@ -466,18 +544,125 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
               </div>
             </div>
 
+            {plan.asuhanProfesi && (
+              <div className="bg-white p-3.5 border border-teal-300 text-xs space-y-1">
+                <span className="font-bold uppercase tracking-wider text-teal-800 block">
+                  Asuhan Khusus Profesi Pemeriksa
+                </span>
+                <p className="text-slate-700 leading-relaxed">{plan.asuhanProfesi}</p>
+              </div>
+            )}
+
+            {patientSummary && (
+              <div className="bg-emerald-50/50 p-4 border border-emerald-300 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold uppercase tracking-wider text-emerald-900">
+                    Ringkasan Anjuran untuk Pasien (Take-Home)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyPatientSummary}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-white border border-emerald-300 text-emerald-800 font-bold text-[11px] hover:bg-emerald-700 hover:text-white cursor-pointer"
+                  >
+                    {copiedPatient ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedPatient ? 'Tersalin' : 'Salin untuk Pasien'}</span>
+                  </button>
+                </div>
+                <p className="text-slate-800 leading-relaxed">{patientSummary.ringkasan}</p>
+                {Array.isArray(patientSummary.anjuranRumah) && patientSummary.anjuranRumah.length > 0 && (
+                  <ul className="list-disc pl-4 space-y-0.5 text-slate-700">
+                    {patientSummary.anjuranRumah.map((item, i) => (
+                      <li key={i}>{item}</li>
+                    ))}
+                  </ul>
+                )}
+                {patientSummary.tandaWaspada && (
+                  <p className="text-rose-800 font-semibold">
+                    Tanda Waspada (Segera ke IGD): {patientSummary.tandaWaspada}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {/* Sign & Lock Info + Catatan Addendum */}
+            {(isLocked || (addendums && addendums.length > 0)) && (
+              <div className="bg-white p-4 border border-slate-300 text-xs space-y-3">
+                {isLocked && (
+                  <div className="flex items-center justify-between text-[11px] text-emerald-800 bg-emerald-50 p-2.5 border border-emerald-200">
+                    <span className="font-bold flex items-center gap-1.5">
+                      <Lock className="w-3.5 h-3.5" />
+                      Rekam medis dikunci secara permanen oleh {lockedBy || 'Nakes'}
+                    </span>
+                    {lockedAt && (
+                      <span className="font-mono">
+                        {new Date(lockedAt).toLocaleString('id-ID')}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {addendums && addendums.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="font-bold uppercase tracking-wider text-slate-700 block">
+                      Catatan Tambahan (Addendum)
+                    </span>
+                    {addendums.map((ad, idx) => (
+                      <div key={idx} className="p-2.5 bg-slate-50 border border-slate-200 space-y-0.5">
+                        <div className="flex justify-between text-[10px] text-slate-500 font-mono">
+                          <span>{ad.author}</span>
+                          <span>{new Date(ad.created_at).toLocaleString('id-ID')}</span>
+                        </div>
+                        <p className="text-slate-800">{ad.note}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {isLocked && onAddAddendum && (
+                  <form onSubmit={handleAddendumSubmit} className="flex gap-2">
+                    <input
+                      type="text"
+                      value={addendumText}
+                      onChange={(e) => setAddendumText(e.target.value)}
+                      placeholder="Tambahkan catatan koreksi / addendum..."
+                      className="flex-1 px-3 py-2 text-xs border border-slate-300 focus:outline-none focus:border-emerald-700"
+                    />
+                    <button
+                      type="submit"
+                      disabled={submittingAddendum || !addendumText.trim()}
+                      className="px-3 py-2 bg-slate-900 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer"
+                    >
+                      <MessageSquarePlus className="w-3.5 h-3.5" />
+                      <span>Tambah</span>
+                    </button>
+                  </form>
+                )}
+              </div>
+            )}
+
           </div>
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 shrink-0">
+        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 shrink-0">
           <span>* Resume kedokteran integratif ini merupakan asisten klinis AI. Verifikasi dan keputusan medis final tetap dilakukan oleh dokter / tenaga kesehatan berwenang.</span>
-          <button
-            onClick={onClose}
-            className="px-4 py-2 bg-slate-200 hover:bg-slate-300 font-semibold text-slate-700 rounded-none transition-colors cursor-pointer shrink-0 ml-4"
-          >
-            Tutup
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {bookingId && onCompleteAndInvoice && (
+              <button
+                onClick={() => onCompleteAndInvoice(soapReport)}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 font-bold text-white uppercase tracking-wider flex items-center gap-1.5 cursor-pointer"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>Selesai & Buat Invoice</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="px-4 py-2 bg-slate-200 hover:bg-slate-300 font-semibold text-slate-700 rounded-none transition-colors cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
         </div>
 
       </div>

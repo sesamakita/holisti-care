@@ -157,6 +157,38 @@ export default function PatientDashboard() {
                   {b.chief_complaint}
                 </p>
 
+                {b.booking_type === 'homecare_visit' && (b.checkin_pin || b.homecare_fee > 0) && (
+                  <div className="flex flex-wrap items-center gap-3 p-2.5 bg-emerald-50/70 border border-emerald-200 text-xs">
+                    {b.checkin_pin && b.status !== 'cancelled' && b.status !== 'completed' && (
+                      <span>
+                        <strong className="uppercase tracking-wider text-emerald-800 mr-1">PIN Kedatangan:</strong>
+                        <span className="font-mono font-extrabold text-slate-900 bg-white px-2 py-0.5 border border-emerald-300">
+                          {b.checkin_pin}
+                        </span>
+                      </span>
+                    )}
+                    {b.homecare_fee > 0 && (
+                      <span className="font-mono text-slate-700">
+                        Biaya Kunjungan: <strong>{formatRupiah(b.homecare_fee)}</strong>
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {b.status === 'cancelled' && b.rejection_reason && (
+                  <div className="p-2.5 bg-rose-50 border border-rose-300 text-xs text-rose-800">
+                    <strong className="uppercase tracking-wider mr-1">Alasan Penolakan / Pembatalan:</strong>
+                    {b.rejection_reason}
+                  </div>
+                )}
+
+                {b.notes && (
+                  <div className="p-2.5 bg-slate-50 border border-slate-200 text-xs text-slate-800">
+                    <strong className="uppercase tracking-wider text-slate-600 mr-1">Catatan Nakes:</strong>
+                    {b.notes}
+                  </div>
+                )}
+
                 {inv && (
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 text-xs">
                     <div className="flex items-center gap-2 text-slate-700 font-mono">

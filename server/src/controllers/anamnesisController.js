@@ -182,7 +182,11 @@ export async function handleMessage(req, res) {
             currentHypotheses: restored.hypotheses || []
           },
           urgencyLevel: restored.urgency_level || 'routine',
-          soapReport: restored.soap_report || null
+          soapReport: restored.soap_report || null,
+          isLocked: Boolean(restored.is_locked),
+          lockedAt: restored.locked_at || null,
+          lockedBy: restored.locked_by || null,
+          addendums: restored.addendums || []
         };
         sessions.set(sessionId, session);
       }
@@ -190,6 +194,10 @@ export async function handleMessage(req, res) {
 
     if (!session) {
       return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan atau sudah berakhir. Silakan mulai sesi baru.' });
+    }
+
+    if (session.isLocked) {
+      return res.status(400).json({ success: false, message: 'Rekam medis sesi ini sudah dikunci (Sign & Lock). Gunakan catatan addendum atau mulai sesi baru.' });
     }
 
     if (!patientResponse || typeof patientResponse !== 'string' || patientResponse.trim() === '') {
@@ -276,7 +284,11 @@ export async function concludeSession(req, res) {
           liveAnalysis: {
             identifiedSymptoms: restored.identified_symptoms || [],
             currentHypotheses: restored.hypotheses || []
-          }
+          },
+          isLocked: Boolean(restored.is_locked),
+          lockedAt: restored.locked_at || null,
+          lockedBy: restored.locked_by || null,
+          addendums: restored.addendums || []
         };
       }
     }
@@ -285,10 +297,18 @@ export async function concludeSession(req, res) {
       return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan.' });
     }
 
+    if (session.isLocked && session.soapReport) {
+      return res.status(400).json({
+        success: false,
+        message: 'Resume SOAP sudah ditandatangani & dikunci. Gunakan fitur Addendum untuk catatan tambahan.'
+      });
+    }
+
     const soapReport = await generateSoapReport({
       conversationHistory: session.history,
       patientProfile: session.patientInfo,
-      vitalSigns: session.vitalSigns
+      vitalSigns: session.vitalSigns,
+      providerKind: req.provider?.provider_kind || null
     });
 
     session.isConcluded = true;
@@ -300,10 +320,150 @@ export async function concludeSession(req, res) {
     return res.json({
       success: true,
       sessionId,
-      soapReport
+      soapReport,
+      isLocked: Boolean(session.isLocked),
+      lockedAt: session.lockedAt || null,
+      lockedBy: session.lockedBy || null,
+      addendums: session.addendums || []
     });
   } catch (error) {
     console.error('Error concludeSession:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * Mengunci Resume Medis SOAP (Sign & Lock)
+ */
+export async function lockSession(req, res) {
+  try {
+    const { sessionId } = req.body || {};
+    if (!sessionId) {
+      return res.status(400).json({ success: false, message: 'SessionId wajib diisi.' });
+    }
+
+    const lockedAt = new Date().toISOString();
+    const lockedBy = req.profile?.full_name || req.provider?.name || 'Tenaga Medis';
+
+    let session = sessions.get(sessionId);
+    if (!session) {
+      const restored = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
+      if (restored) {
+        session = {
+          sessionId: restored.id,
+          providerId: restored.provider_id || req.provider?.id || null,
+          bookingId: restored.booking_id || null,
+          patientId: restored.patient_id || null,
+          patientInfo: restored.patients || null,
+          vitalSigns: restored.vital_signs || null,
+          turn: restored.turn || 1,
+          urgencyLevel: restored.urgency_level || 'routine',
+          isConcluded: Boolean(restored.is_concluded),
+          chiefComplaint: restored.chief_complaint || null,
+          history: restored.history || [],
+          liveAnalysis: {
+            identifiedSymptoms: restored.identified_symptoms || [],
+            currentHypotheses: restored.hypotheses || []
+          },
+          soapReport: restored.soap_report || null,
+          addendums: restored.addendums || []
+        };
+        sessions.set(sessionId, session);
+      }
+    }
+
+    if (!session) {
+      return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan.' });
+    }
+
+    session.isLocked = true;
+    session.lockedAt = lockedAt;
+    session.lockedBy = lockedBy;
+
+    await syncSessionToSupabase(session, { db: req.db });
+
+    if (session.bookingId && session.soapReport?.assessment) {
+      await req.db
+        .from('bookings')
+        .update({
+          notes: `Diagnosa/Asesmen: ${session.soapReport.assessment}`,
+          updated_at: lockedAt
+        })
+        .eq('id', session.bookingId)
+        .is('notes', null);
+    }
+
+    return res.json({
+      success: true,
+      isLocked: true,
+      lockedAt,
+      lockedBy
+    });
+  } catch (error) {
+    console.error('Error lockSession:', error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+}
+
+/**
+ * Menambahkan catatan tambahan (Addendum) setelah SOAP dikunci
+ */
+export async function addSessionAddendum(req, res) {
+  try {
+    const { sessionId, note } = req.body || {};
+    if (!sessionId || !note || !note.trim()) {
+      return res.status(400).json({ success: false, message: 'SessionId dan isi catatan addendum wajib diisi.' });
+    }
+
+    let session = sessions.get(sessionId);
+    if (!session) {
+      const restored = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
+      if (restored) {
+        session = {
+          sessionId: restored.id,
+          providerId: restored.provider_id || req.provider?.id || null,
+          bookingId: restored.booking_id || null,
+          patientId: restored.patient_id || null,
+          patientInfo: restored.patients || null,
+          vitalSigns: restored.vital_signs || null,
+          turn: restored.turn || 1,
+          urgencyLevel: restored.urgency_level || 'routine',
+          isConcluded: Boolean(restored.is_concluded),
+          chiefComplaint: restored.chief_complaint || null,
+          history: restored.history || [],
+          liveAnalysis: {
+            identifiedSymptoms: restored.identified_symptoms || [],
+            currentHypotheses: restored.hypotheses || []
+          },
+          soapReport: restored.soap_report || null,
+          isLocked: Boolean(restored.is_locked),
+          lockedAt: restored.locked_at || null,
+          lockedBy: restored.locked_by || null,
+          addendums: restored.addendums || []
+        };
+        sessions.set(sessionId, session);
+      }
+    }
+
+    if (!session) {
+      return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan.' });
+    }
+
+    const entry = {
+      note: note.trim(),
+      author: req.profile?.full_name || req.provider?.name || 'Tenaga Medis',
+      created_at: new Date().toISOString()
+    };
+
+    session.addendums = [...(session.addendums || []), entry];
+    await syncSessionToSupabase(session, { db: req.db });
+
+    return res.json({
+      success: true,
+      addendums: session.addendums
+    });
+  } catch (error) {
+    console.error('Error addSessionAddendum:', error);
     return res.status(500).json({ success: false, message: error.message });
   }
 }

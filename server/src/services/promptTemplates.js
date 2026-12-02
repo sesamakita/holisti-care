@@ -121,7 +121,26 @@ FORMAT KELUARAN (WAJIB JSON MURNI TANPA MARKDOWN TAMBAHAN):
       }
     },
     "edukasiPasien": "Edukasi gaya hidup (diet, manajemen stres, pola istirahat, hidrasi).",
+    "asuhanProfesi": "Catatan tindakan spesifik sesuai profesi pemeriksa (asuhan keperawatan/perawatan luka, asuhan kebidanan ANC/nifas/laktasi, atau fisioterapi/terapi manual/akupresur/CBT).",
     "kriteriaRujukan": "Kapan dan ke dokter spesialis apa pasien perlu dirujuk, atau tanda bahaya darurat (red flags) yang mengharuskan segera ke IGD."
+  },
+  "patientSummary": {
+    "ringkasan": "Penjelasan kondisi dalam bahasa awam yang tenang dan mudah dipahami pasien/keluarga.",
+    "anjuranRumah": ["Daftar langkah perawatan di rumah yang aman dilakukan pasien/keluarga"],
+    "tandaWaspada": "Gejala bahaya yang mengharuskan pasien segera ke IGD atau menghubungi dokter."
   }
 }
 `;
+
+export function getSoapRoleGuidance(providerKind) {
+  switch (providerKind) {
+    case 'nurse_homecare':
+      return '[KONTEKS PROFESI: PERAWAT HOMECARE LOKAL] Fokuskan bagian "asuhanProfesi" dan Plan pada asuhan keperawatan di rumah (misal: perawatan luka modern/moist wound healing, pemantauan tanda vital, edukasi pendamping keluarga, pencegahan infeksi, dan batasan kewenangan keperawatan — hindari meresepkan obat keras tanpa instruksi dokter).';
+    case 'midwife_homecare':
+      return '[KONTEKS PROFESI: BIDAN HOMECARE LOKAL] Fokuskan bagian "asuhanProfesi" dan Plan pada asuhan kebidanan berbasis bukti WHO (pemantauan kehamilan/ANC, masa nifas, konseling laktasi/ASI, perawatan bayi baru lahir/tali pusat, skrining tanda bahaya ibu & bayi).';
+    case 'therapy':
+      return '[KONTEKS PROFESI: KLINIK TERAPI & HOLISTIK] Fokuskan bagian "asuhanProfesi" dan Plan pada terapi fisik/komplementer berbasis bukti (fisioterapi/latihan terstruktur, terapi manual, bekam, akupunktur, akupresur, fitofarmaka, dan pendekatan mind-body seperti latihan napas/MBSR).';
+    default:
+      return '[KONTEKS PROFESI: DOKTER / KLINIK / PRAKTEK RUMAHAN] Sajikan tatalaksana kedokteran integratif lengkap (medis konvensional, rehabilitasi/fisioterapi jika relevan, bekam, akupunktur, dan fitofarmaka beserta aturan interaksi obat).';
+  }
+}

@@ -16,7 +16,13 @@ import {
   Printer,
   Pencil,
   UserPlus,
-  Search
+  Search,
+  Volume2,
+  Monitor,
+  MapPin,
+  Home,
+  Ban,
+  KeyRound
 } from 'lucide-react';
 import {
   apiGetMyProvider,
@@ -41,6 +47,14 @@ import {
 } from '../utils/holisticareHelpers';
 import RegionSelector from './RegionSelector';
 
+const getJakartaDateStr = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+
 const EMPTY_PATIENT_FORM = {
   id: null,
   no_rm: '',
@@ -54,7 +68,12 @@ const EMPTY_PATIENT_FORM = {
   chronic_conditions: ''
 };
 
-export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
+export default function ProviderDashboard({
+  auth,
+  onStartCopilotFromBooking,
+  pendingInvoiceBookingId,
+  onClearPendingInvoiceBooking
+}) {
   const [subTab, setSubTab] = useState('bookings');
   const [provider, setProvider] = useState(null);
   const [services, setServices] = useState([]);
@@ -63,6 +82,11 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [dateFilter, setDateFilter] = useState('today');
+  const [calledBookingId, setCalledBookingId] = useState(null);
+  const [waitingRoomOpen, setWaitingRoomOpen] = useState(false);
+  const [actionModal, setActionModal] = useState(null);
+  const [submittingAction, setSubmittingAction] = useState(false);
 
   // Walk-in Modal
   const [isWalkinOpen, setIsWalkinOpen] = useState(false);
@@ -103,6 +127,27 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
     setTimeout(() => setToast(null), 3500);
   };
 
+  const openInvoiceModal = useCallback((booking) => {
+    setInvoiceBooking(booking);
+    const items = [
+      {
+        title: booking.services?.title || 'Konsultasi & Tindakan Medis',
+        price: String(booking.services?.price || 100000),
+        qty: 1
+      }
+    ];
+    if (booking.booking_type === 'homecare_visit' && Number(booking.homecare_fee) > 0) {
+      items.push({
+        title: 'Biaya Kunjungan Homecare / Transport',
+        price: String(booking.homecare_fee),
+        qty: 1
+      });
+    }
+    setInvItems(items);
+    setInvMethod('cash');
+    setInvPaidNow(true);
+  }, []);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -133,6 +178,17 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
   }, [loadAll]);
 
   useEffect(() => {
+    if (!pendingInvoiceBookingId || bookings.length === 0) return;
+    const target = bookings.find((b) => b.id === pendingInvoiceBookingId);
+    if (target) {
+      setSubTab('bookings');
+      setDateFilter('all');
+      openInvoiceModal(target);
+      if (onClearPendingInvoiceBooking) onClearPendingInvoiceBooking();
+    }
+  }, [pendingInvoiceBookingId, bookings, openInvoiceModal, onClearPendingInvoiceBooking]);
+
+  useEffect(() => {
     if (printingInvoice) {
       document.body.classList.add('printing-receipt');
     } else {
@@ -143,13 +199,109 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
 
   const roleIsHomecare = auth?.profile?.role === 'homecare' || isHomecareKind(provider?.provider_kind);
 
-  const handleStatusChange = async (bookingId, nextStatus) => {
+  const handleStatusChange = async (bookingOrId, nextStatus, extraPayload = {}) => {
+    const booking =
+      typeof bookingOrId === 'object'
+        ? bookingOrId
+        : bookings.find((item) => item.id === bookingOrId);
+    const bookingId = booking?.id || bookingOrId;
+
+    if (nextStatus === 'cancelled' && !extraPayload.rejection_reason) {
+      setActionModal({
+        type: 'reject',
+        booking,
+        nextStatus: 'cancelled',
+        reason: '',
+        pin: '',
+        notes: ''
+      });
+      return;
+    }
+
+    if (
+      nextStatus === 'in_progress' &&
+      booking?.booking_type === 'homecare_visit' &&
+      booking?.checkin_pin &&
+      extraPayload.checkin_pin === undefined
+    ) {
+      setActionModal({
+        type: 'checkin',
+        booking,
+        nextStatus: 'in_progress',
+        reason: '',
+        pin: '',
+        notes: ''
+      });
+      return;
+    }
+
+    if (
+      nextStatus === 'completed' &&
+      booking?.booking_type === 'homecare_visit' &&
+      !booking?.consultation_session_id &&
+      !booking?.notes?.trim() &&
+      extraPayload.notes === undefined
+    ) {
+      setActionModal({
+        type: 'complete',
+        booking,
+        nextStatus: 'completed',
+        reason: '',
+        pin: '',
+        notes: booking?.notes || ''
+      });
+      return;
+    }
+
     try {
-      await apiUpdateBookingStatus(bookingId, { status: nextStatus });
+      await apiUpdateBookingStatus(bookingId, { status: nextStatus, ...extraPayload });
       showToast('Status kunjungan diperbarui.');
       loadAll();
     } catch (err) {
       alert(err.message);
+    }
+  };
+
+  const handleActionModalSubmit = async (e) => {
+    e.preventDefault();
+    if (!actionModal) return;
+    setSubmittingAction(true);
+    try {
+      const payload = {};
+      if (actionModal.type === 'reject') {
+        if (!actionModal.reason.trim()) {
+          alert('Alasan penolakan/pembatalan wajib diisi.');
+          setSubmittingAction(false);
+          return;
+        }
+        payload.rejection_reason = actionModal.reason.trim();
+      } else if (actionModal.type === 'checkin') {
+        if (!actionModal.pin.trim()) {
+          alert('Masukkan 4-digit PIN kedatangan dari pasien.');
+          setSubmittingAction(false);
+          return;
+        }
+        payload.checkin_pin = actionModal.pin.trim();
+      } else if (actionModal.type === 'complete') {
+        if (!actionModal.notes.trim()) {
+          alert('Catatan tindakan/tanda vital wajib diisi untuk menyelesaikan kunjungan homecare.');
+          setSubmittingAction(false);
+          return;
+        }
+        payload.notes = actionModal.notes.trim();
+      }
+
+      await apiUpdateBookingStatus(actionModal.booking.id, {
+        status: actionModal.nextStatus,
+        ...payload
+      });
+      setActionModal(null);
+      showToast('Status kunjungan diperbarui.');
+      loadAll();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSubmittingAction(false);
     }
   };
 
@@ -304,19 +456,6 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
     }
   };
 
-  const openInvoiceModal = (booking) => {
-    setInvoiceBooking(booking);
-    setInvItems([
-      {
-        title: booking.services?.title || 'Konsultasi & Tindakan Medis',
-        price: String(booking.services?.price || 100000),
-        qty: 1
-      }
-    ]);
-    setInvMethod('cash');
-    setInvPaidNow(true);
-  };
-
   const handleInvItemChange = (index, field, value) => {
     setInvItems((prev) =>
       prev.map((item, i) => (i === index ? { ...item, [field]: value } : item))
@@ -414,6 +553,18 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
       (p.occupation || '').toLowerCase().includes(q)
     );
   });
+
+  const todayDateStr = getJakartaDateStr();
+  const displayedBookings =
+    dateFilter === 'today' ? bookings.filter((b) => b.scheduled_date === todayDateStr) : bookings;
+  const waitingQueue = bookings.filter(
+    (b) => b.scheduled_date === todayDateStr && ['accepted', 'in_progress'].includes(b.status)
+  );
+  const calledBooking =
+    waitingQueue.find((b) => b.id === calledBookingId) ||
+    waitingQueue.find((b) => b.status === 'in_progress') ||
+    waitingQueue[0] ||
+    null;
 
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5 pb-24 md:pb-12 min-w-0">
@@ -516,8 +667,43 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
       {/* TAB 1: BOOKINGS & QUEUE */}
       {subTab === 'bookings' && (
         <div className="space-y-4 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white border border-slate-300 p-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDateFilter('today')}
+                className={`px-3 py-2 text-[11px] font-bold uppercase tracking-wider border cursor-pointer min-h-[38px] ${
+                  dateFilter === 'today'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Hari Ini ({bookings.filter((b) => b.scheduled_date === todayDateStr).length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDateFilter('all')}
+                className={`px-3 py-2 text-[11px] font-bold uppercase tracking-wider border cursor-pointer min-h-[38px] ${
+                  dateFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Semua Tanggal ({bookings.length})
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setWaitingRoomOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-700 text-emerald-900 hover:text-white border border-emerald-300 text-[11px] font-bold uppercase tracking-wider cursor-pointer min-h-[38px]"
+            >
+              <Monitor className="w-3.5 h-3.5" />
+              <span>Layar Ruang Tunggu ({waitingQueue.length})</span>
+            </button>
+          </div>
+
           <div className="flex flex-wrap gap-1.5">
-            {['all', 'pending', 'accepted', 'on_the_way', 'in_progress', 'completed'].map((st) => (
+            {['all', 'pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -532,27 +718,48 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
             ))}
           </div>
 
-          {bookings.length === 0 ? (
+          {displayedBookings.length === 0 ? (
             <div className="bg-white border border-slate-300 p-10 text-center text-xs text-slate-500">
-              Belum ada data antrean atau permintaan kunjungan pada filter ini.
+              {dateFilter === 'today'
+                ? 'Belum ada antrean atau kunjungan terjadwal untuk hari ini. Klik "Semua Tanggal" untuk melihat riwayat.'
+                : 'Belum ada data antrean atau permintaan kunjungan pada filter ini.'}
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 bg-slate-300 gap-px border border-slate-300">
-              {bookings.map((b) => {
+              {displayedBookings.map((b) => {
                 const stMeta = BOOKING_STATUS_META[b.status] || BOOKING_STATUS_META.pending;
                 const hasInv = b.invoices && b.invoices.length > 0;
+                const isHomeVisit = b.booking_type === 'homecare_visit';
+                const isCalled = calledBookingId === b.id;
 
                 return (
-                  <div key={b.id} className="bg-white p-5 space-y-3 min-w-0">
+                  <div
+                    key={b.id}
+                    className={`p-5 space-y-3 min-w-0 ${
+                      isCalled ? 'bg-emerald-50/60 ring-2 ring-inset ring-emerald-700' : 'bg-white'
+                    }`}
+                  >
                     <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-200">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${stMeta.badge}`}>
                             {stMeta.label}
                           </span>
+                          {isHomeVisit && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-800 border border-indigo-300">
+                              <Home className="w-3 h-3" />
+                              Homecare
+                            </span>
+                          )}
                           {b.queue_number && (
                             <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-slate-900 text-white">
                               {b.queue_number}
+                            </span>
+                          )}
+                          {isCalled && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-700 text-white">
+                              <Volume2 className="w-3 h-3" />
+                              Dipanggil
                             </span>
                           )}
                           <span className="text-[11px] font-mono text-slate-500">
@@ -567,10 +774,29 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
                     </div>
 
                     {b.patient_address && (
-                      <p className="text-xs text-slate-600 bg-slate-50 px-3 py-2 border border-slate-200">
-                        <span className="font-bold uppercase tracking-wider text-slate-500 mr-1">Alamat:</span>
-                        {b.patient_address}
-                      </p>
+                      <div className="text-xs text-slate-700 bg-slate-50 px-3 py-2 border border-slate-200 space-y-1">
+                        <p>
+                          <span className="font-bold uppercase tracking-wider text-slate-500 mr-1">Alamat:</span>
+                          {b.patient_address}
+                        </p>
+                        {b.location_landmark && (
+                          <p className="text-[11px] text-slate-600 flex items-start gap-1">
+                            <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
+                            <span>Patokan: {b.location_landmark}</span>
+                          </p>
+                        )}
+                        {(b.companion_name || b.companion_phone) && (
+                          <p className="text-[11px] text-slate-600">
+                            <span className="font-bold text-slate-500">Pendamping:</span>{' '}
+                            {b.companion_name || '-'} ({b.companion_phone || '-'})
+                          </p>
+                        )}
+                        {isHomeVisit && Number(b.homecare_fee) > 0 && (
+                          <p className="text-[11px] font-mono font-bold text-emerald-800">
+                            Biaya Kunjungan: {formatRupiah(b.homecare_fee)}
+                          </p>
+                        )}
+                      </div>
                     )}
 
                     <p className="text-xs text-slate-700 leading-relaxed">
@@ -578,28 +804,74 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
                       {b.chief_complaint}
                     </p>
 
+                    {b.notes && (
+                      <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 px-3 py-2">
+                        <span className="font-bold uppercase tracking-wider text-emerald-700 mr-1">Catatan Klinis:</span>
+                        {b.notes}
+                      </p>
+                    )}
+
+                    {b.status === 'cancelled' && b.rejection_reason && (
+                      <p className="text-xs text-red-800 bg-red-50 border border-red-200 px-3 py-2">
+                        <span className="font-bold uppercase tracking-wider mr-1">Alasan Ditolak/Batal:</span>
+                        {b.rejection_reason}
+                      </p>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-200">
                       {b.status === 'pending' && (
                         <button
-                          onClick={() => handleStatusChange(b.id, 'accepted')}
+                          onClick={() => handleStatusChange(b, 'accepted')}
                           className="px-3 py-2 bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
                         >
                           Terima
                         </button>
                       )}
-                      {roleIsHomecare && b.status === 'accepted' && (
+                      {['pending', 'accepted'].includes(b.status) && (
                         <button
-                          onClick={() => handleStatusChange(b.id, 'on_the_way')}
+                          onClick={() => handleStatusChange(b, 'cancelled')}
+                          className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-red-700 text-red-700 hover:text-white border border-red-300 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>Tolak</span>
+                        </button>
+                      )}
+                      {(roleIsHomecare || isHomeVisit) && b.status === 'accepted' && (
+                        <button
+                          onClick={() => handleStatusChange(b, 'on_the_way')}
                           className="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
                         >
                           <Truck className="w-3.5 h-3.5" />
                           <span>Berangkat</span>
                         </button>
                       )}
+                      {isHomeVisit && ['accepted', 'on_the_way'].includes(b.status) && (
+                        <button
+                          onClick={() => handleStatusChange(b, 'in_progress')}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Tiba & Check-In (PIN)</span>
+                        </button>
+                      )}
+                      {!isHomeVisit && ['accepted', 'in_progress'].includes(b.status) && (
+                        <button
+                          onClick={() => {
+                            setCalledBookingId(b.id);
+                            showToast(`Memanggil antrean ${b.queue_number || b.patient_name}.`);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-600 text-amber-900 hover:text-white border border-amber-300 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                          <span>Panggil</span>
+                        </button>
+                      )}
                       {['accepted', 'on_the_way', 'in_progress'].includes(b.status) && (
                         <button
                           onClick={() => {
-                            if (b.status !== 'in_progress') handleStatusChange(b.id, 'in_progress');
+                            if (!isHomeVisit && b.status !== 'in_progress') {
+                              handleStatusChange(b, 'in_progress');
+                            }
                             onStartCopilotFromBooking(b);
                           }}
                           className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
@@ -610,7 +882,7 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
                       )}
                       {b.status === 'in_progress' && (
                         <button
-                          onClick={() => handleStatusChange(b.id, 'completed')}
+                          onClick={() => handleStatusChange(b, 'completed')}
                           className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-teal-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1079,6 +1351,42 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
                 <span>Terima Kunjungan Homecare</span>
               </label>
             </div>
+            {(profileForm.schedule_info?.accepts_homecare || roleIsHomecare) && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                <div>
+                  <label className="block swiss-label mb-1">Biaya Kunjungan / Transport Homecare (Rp)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="5000"
+                    value={profileForm.homecare_fee ?? 0}
+                    onChange={(e) =>
+                      setProfileForm({
+                        ...profileForm,
+                        homecare_fee: Number(e.target.value) || 0
+                      })
+                    }
+                    placeholder="cth: 50000"
+                    className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Area Jangkauan Homecare</label>
+                  <input
+                    type="text"
+                    value={profileForm.homecare_coverage || ''}
+                    onChange={(e) =>
+                      setProfileForm({
+                        ...profileForm,
+                        homecare_coverage: e.target.value
+                      })
+                    }
+                    placeholder="cth: Radius 10 km / Kemang, Cilandak, Pasar Minggu"
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white"
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           <div>
@@ -1492,6 +1800,199 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
               >
                 Tutup
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Action Modal: Tolak Booking / Check-In PIN Homecare / Catatan Selesai Homecare */}
+      {actionModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
+          <div className="bg-white w-full max-w-md border border-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-300 bg-slate-50">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                {actionModal.type === 'reject' && 'Alasan Penolakan / Pembatalan'}
+                {actionModal.type === 'checkin' && 'Verifikasi PIN Kedatangan Homecare'}
+                {actionModal.type === 'complete' && 'Catatan Tindakan Homecare'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setActionModal(null)}
+                className="w-9 h-9 flex items-center justify-center border border-slate-300 bg-white text-slate-600 hover:bg-slate-900 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleActionModalSubmit} className="p-5 space-y-4">
+              <div className="bg-slate-50 border border-slate-200 px-3 py-2 text-xs">
+                <span className="font-bold text-slate-900">{actionModal.booking?.patient_name}</span>
+                <span className="text-slate-500 ml-2 font-mono">{actionModal.booking?.scheduled_date}</span>
+              </div>
+
+              {actionModal.type === 'reject' && (
+                <div>
+                  <label className="block swiss-label mb-1">Alasan Wajib Diisi (Tampil ke Pasien) *</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={actionModal.reason}
+                    onChange={(e) => setActionModal({ ...actionModal, reason: e.target.value })}
+                    placeholder="cth: Jadwal nakes penuh pada jam tersebut / di luar radius jangkauan homecare."
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300"
+                  />
+                </div>
+              )}
+
+              {actionModal.type === 'checkin' && (
+                <div>
+                  <label className="block swiss-label mb-1">Masukkan 4-Digit PIN Pasien *</label>
+                  <input
+                    required
+                    type="text"
+                    maxLength={6}
+                    value={actionModal.pin}
+                    onChange={(e) => setActionModal({ ...actionModal, pin: e.target.value })}
+                    placeholder="cth: 4821"
+                    className="w-full px-3 py-3 text-lg font-mono font-bold tracking-[0.3em] text-center border border-slate-300"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1.5">
+                    Minta 4-digit PIN kedatangan dari pasien/pendamping setibanya di lokasi untuk membuka status Berlangsung.
+                  </p>
+                </div>
+              )}
+
+              {actionModal.type === 'complete' && (
+                <div>
+                  <label className="block swiss-label mb-1">Catatan Tindakan / Tanda Vital *</label>
+                  <textarea
+                    required
+                    rows={4}
+                    value={actionModal.notes}
+                    onChange={(e) => setActionModal({ ...actionModal, notes: e.target.value })}
+                    placeholder="cth: TD 120/80 mmHg, nadi 78x/mnt, luka bersih terbalut steril, edukasi kontrol 3 hari."
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300"
+                  />
+                  <p className="text-[11px] text-slate-500 mt-1.5">
+                    Kunjungan homecare wajib memiliki ringkasan tindakan atau sesi AI Co-Pilot sebelum diselesaikan.
+                  </p>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActionModal(null)}
+                  className="px-4 py-2.5 border border-slate-300 bg-white text-slate-700 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingAction}
+                  className={`px-5 py-2.5 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 cursor-pointer min-h-[44px] ${
+                    actionModal.type === 'reject'
+                      ? 'bg-red-700 hover:bg-red-800'
+                      : 'bg-emerald-700 hover:bg-emerald-800'
+                  }`}
+                >
+                  {submittingAction && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>
+                    {actionModal.type === 'reject' && 'Konfirmasi Tolak'}
+                    {actionModal.type === 'checkin' && 'Verifikasi & Mulai'}
+                    {actionModal.type === 'complete' && 'Simpan & Selesaikan'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Layar Ruang Tunggu (Simple Queue Display Modal) */}
+      {waitingRoomOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/95 p-4">
+          <div className="bg-white w-full max-w-4xl border border-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-300 bg-slate-900 text-white">
+              <div>
+                <p className="text-[10px] font-mono uppercase tracking-widest text-emerald-400">
+                  Layar Antrean Ruang Tunggu • {todayDateStr}
+                </p>
+                <h3 className="text-base sm:text-lg font-extrabold tracking-tight">
+                  {provider?.name || 'Praktek Klinik'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaitingRoomOpen(false)}
+                className="px-3 py-2 border border-slate-600 bg-slate-800 hover:bg-white hover:text-slate-900 text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Tutup Layar
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 bg-slate-300 gap-px">
+              <div className="md:col-span-6 bg-emerald-700 text-white p-8 flex flex-col items-center justify-center text-center min-h-[260px]">
+                <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-emerald-200">
+                  Sedang Dipanggil / Diperiksa
+                </span>
+                {calledBooking ? (
+                  <>
+                    <div className="text-5xl sm:text-6xl font-mono font-black tracking-tight my-4 swiss-tabular">
+                      {calledBooking.queue_number || 'KLINIK'}
+                    </div>
+                    <p className="text-xl font-extrabold">{calledBooking.patient_name}</p>
+                    <p className="text-xs text-emerald-100 mt-1">
+                      {calledBooking.services?.title || 'Konsultasi Umum'}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-sm text-emerald-100 mt-4">Belum ada antrean aktif hari ini.</p>
+                )}
+              </div>
+
+              <div className="md:col-span-6 bg-white p-6 space-y-3 max-h-[380px] overflow-y-auto">
+                <h4 className="swiss-label text-slate-600">Daftar Antrean Berikutnya ({waitingQueue.length})</h4>
+                {waitingQueue.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-8 text-center">Antrean kosong untuk hari ini.</p>
+                ) : (
+                  <div className="divide-y divide-slate-200 border border-slate-200">
+                    {waitingQueue.map((q) => {
+                      const isCurrent = calledBooking?.id === q.id;
+                      return (
+                        <div
+                          key={q.id}
+                          className={`flex items-center justify-between gap-3 px-3.5 py-2.5 ${
+                            isCurrent ? 'bg-emerald-50' : 'bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span className="px-2.5 py-1 bg-slate-900 text-white font-mono text-xs font-bold shrink-0">
+                              {q.queue_number || '-'}
+                            </span>
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-slate-900 truncate">{q.patient_name}</p>
+                              <p className="text-[11px] text-slate-500 font-mono">
+                                {q.scheduled_time} • {BOOKING_STATUS_META[q.status]?.label}
+                              </p>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setCalledBookingId(q.id)}
+                            className={`px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider border cursor-pointer shrink-0 ${
+                              isCurrent
+                                ? 'bg-emerald-700 text-white border-emerald-800'
+                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-900 hover:text-white'
+                            }`}
+                          >
+                            {isCurrent ? 'Aktif' : 'Panggil'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>

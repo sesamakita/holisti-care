@@ -9,6 +9,11 @@ export async function createBooking(req, res) {
       patient_name,
       patient_phone,
       patient_address,
+      location_landmark,
+      companion_name,
+      companion_phone,
+      is_emergency_cleared,
+      consent_accepted,
       chief_complaint,
       scheduled_date,
       scheduled_time
@@ -23,7 +28,7 @@ export async function createBooking(req, res) {
 
     const { data: provider, error: provError } = await req.db
       .from('providers')
-      .select('id, provider_kind')
+      .select('id, provider_kind, schedule_info, homecare_fee')
       .eq('id', provider_id)
       .single();
 
@@ -31,8 +36,45 @@ export async function createBooking(req, res) {
       return res.status(404).json({ success: false, message: 'Penyedia layanan tidak ditemukan.' });
     }
 
-    const isHomecare = provider.provider_kind === 'nurse_homecare' || provider.provider_kind === 'midwife_homecare';
-    const resolvedType = booking_type || (isHomecare ? 'homecare_visit' : 'clinic_appointment');
+    const isDedicatedHomecare =
+      provider.provider_kind === 'nurse_homecare' || provider.provider_kind === 'midwife_homecare';
+    const supportsHomecare = isDedicatedHomecare || Boolean(provider.schedule_info?.accepts_homecare);
+    const resolvedType = booking_type || (isDedicatedHomecare ? 'homecare_visit' : 'clinic_appointment');
+
+    // Guardrail aturan Homecare (Layanan di Rumah)
+    if (resolvedType === 'homecare_visit') {
+      if (!supportsHomecare) {
+        return res.status(400).json({
+          success: false,
+          message: 'Penyedia layanan ini saat ini hanya menerima kunjungan di klinik/praktek.'
+        });
+      }
+      if (!is_emergency_cleared) {
+        return res.status(400).json({
+          success: false,
+          message: 'Konfirmasi bebas kondisi gawat darurat (IGD) wajib dicentang untuk layanan homecare.'
+        });
+      }
+      if (!consent_accepted) {
+        return res.status(400).json({
+          success: false,
+          message: 'Persetujuan tindakan di rumah (Informed Consent) wajib disetujui.'
+        });
+      }
+      if (!patient_address || !patient_address.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Alamat lengkap rumah wajib diisi untuk kunjungan homecare.'
+        });
+      }
+      if (!companion_name || !companion_name.trim() || !companion_phone || !companion_phone.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: 'Nama dan No. HP pendamping keluarga di rumah wajib diisi demi keselamatan kunjungan.'
+        });
+      }
+    }
+
     const targetDate = scheduled_date || getJakartaDateString();
 
     let queueNumber = null;
@@ -40,7 +82,11 @@ export async function createBooking(req, res) {
       queueNumber = await generateNextQueueNumber(req.db, provider_id, targetDate, 'B');
     }
 
-    // Tautkan otomatis ke record master pasien jika pasien sudah pernah terdaftar di provider ini
+    const checkinPin =
+      resolvedType === 'homecare_visit'
+        ? String(Math.floor(1000 + Math.random() * 9000))
+        : null;
+
     const { data: existingPatient } = await req.db
       .from('patients')
       .select('id')
@@ -60,6 +106,13 @@ export async function createBooking(req, res) {
         patient_name: (patient_name || req.profile?.full_name || 'Pasien').trim(),
         patient_phone: (patient_phone || req.profile?.phone || '').trim() || null,
         patient_address: (patient_address || req.profile?.address || '').trim() || null,
+        location_landmark: location_landmark?.trim() || null,
+        companion_name: companion_name?.trim() || null,
+        companion_phone: companion_phone?.trim() || null,
+        is_emergency_cleared: Boolean(is_emergency_cleared),
+        consent_accepted: Boolean(consent_accepted),
+        checkin_pin: checkinPin,
+        homecare_fee: resolvedType === 'homecare_visit' ? (Number(provider.homecare_fee) || 0) : 0,
         chief_complaint: chief_complaint.trim(),
         scheduled_date: targetDate,
         scheduled_time: scheduled_time || '09:00',

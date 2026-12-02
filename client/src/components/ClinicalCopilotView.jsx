@@ -6,7 +6,14 @@ import SoapModal from './SoapModal';
 import HistoryModal from './HistoryModal';
 import TriageModal from './TriageModal';
 import PatientsManagementModal from './PatientsManagementModal';
-import { apiStartSession, apiSendMessage, apiConcludeSession, apiGetSessionDetail } from '../services/api';
+import {
+  apiStartSession,
+  apiSendMessage,
+  apiConcludeSession,
+  apiGetSessionDetail,
+  apiLockSession,
+  apiAddSessionAddendum
+} from '../services/api';
 import {
   AlertCircle,
   MessageSquare,
@@ -42,11 +49,20 @@ function UrgencyBadge({ urgencyLevel }) {
   );
 }
 
-export default function ClinicalCopilotView({ pendingBooking, onClearPendingBooking }) {
+export default function ClinicalCopilotView({
+  pendingBooking,
+  onClearPendingBooking,
+  onCompleteBookingAndInvoice
+}) {
   const [sessionId, setSessionId] = useState(null);
+  const [activeBookingId, setActiveBookingId] = useState(null);
   const [sessionTurn, setSessionTurn] = useState(1);
   const [urgencyLevel, setUrgencyLevel] = useState('routine');
   const [isConcluded, setIsConcluded] = useState(false);
+  const [isLocked, setIsLocked] = useState(false);
+  const [lockedAt, setLockedAt] = useState(null);
+  const [lockedBy, setLockedBy] = useState(null);
+  const [addendums, setAddendums] = useState([]);
   const [messages, setMessages] = useState([]);
   const [liveAnalysis, setLiveAnalysis] = useState({
     identifiedSymptoms: [],
@@ -79,6 +95,7 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
       setIsLoading(true);
       const res = await apiStartSession(triageData);
       setSessionId(res.sessionId);
+      setActiveBookingId(triageData.bookingId || res.session?.bookingId || null);
       setSessionTurn(res.turn);
       setActivePatient(res.patient || null);
       setVitalSigns(res.vitalSigns || null);
@@ -98,6 +115,10 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
       });
       setUrgencyLevel('routine');
       setIsConcluded(false);
+      setIsLocked(false);
+      setLockedAt(null);
+      setLockedBy(null);
+      setAddendums([]);
       setSoapReport(null);
       setIsTriageOpen(false);
     } catch (err) {
@@ -171,6 +192,10 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
     try {
       const res = await apiConcludeSession(sessionId);
       setSoapReport(res.soapReport);
+      setIsLocked(Boolean(res.isLocked));
+      setLockedAt(res.lockedAt || null);
+      setLockedBy(res.lockedBy || null);
+      setAddendums(res.addendums || []);
       setIsSoapOpen(true);
       setIsConcluded(true);
     } catch (err) {
@@ -181,6 +206,35 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
     }
   };
 
+  const handleLockSession = async () => {
+    if (!sessionId) return;
+    try {
+      const res = await apiLockSession(sessionId);
+      setIsLocked(Boolean(res.isLocked));
+      setLockedAt(res.lockedAt || null);
+      setLockedBy(res.lockedBy || null);
+    } catch (err) {
+      setErrorMessage(err.message);
+    }
+  };
+
+  const handleAddAddendum = async (note) => {
+    if (!sessionId) return;
+    try {
+      const res = await apiAddSessionAddendum(sessionId, note);
+      setAddendums(res.addendums || []);
+    } catch (err) {
+      setErrorMessage(err.message);
+    }
+  };
+
+  const handleCompleteAndInvoice = (report) => {
+    setIsSoapOpen(false);
+    if (onCompleteBookingAndInvoice && activeBookingId) {
+      onCompleteBookingAndInvoice(activeBookingId, report);
+    }
+  };
+
   const handleSelectSessionFromHistory = async (targetSessionId) => {
     try {
       setIsLoading(true);
@@ -188,11 +242,16 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
       const session = await apiGetSessionDetail(targetSessionId);
       if (session) {
         setSessionId(session.id || session.sessionId);
+        setActiveBookingId(session.booking_id || session.bookingId || null);
         setSessionTurn(session.turn || 1);
         setActivePatient(session.patients || session.patientInfo || null);
         setVitalSigns(session.vital_signs || session.vitalSigns || null);
         setUrgencyLevel(session.urgency_level || session.urgencyLevel || 'routine');
         setIsConcluded(Boolean(session.is_concluded || session.isConcluded));
+        setIsLocked(Boolean(session.is_locked || session.isLocked));
+        setLockedAt(session.locked_at || session.lockedAt || null);
+        setLockedBy(session.locked_by || session.lockedBy || null);
+        setAddendums(session.addendums || []);
         setMessages(session.history || []);
         setLiveAnalysis({
           identifiedSymptoms: session.identified_symptoms || session.liveAnalysis?.identifiedSymptoms || [],
@@ -420,7 +479,20 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
         </div>
       </main>
 
-      <SoapModal isOpen={isSoapOpen} onClose={() => setIsSoapOpen(false)} soapReport={soapReport} />
+      <SoapModal
+        isOpen={isSoapOpen}
+        onClose={() => setIsSoapOpen(false)}
+        soapReport={soapReport}
+        sessionId={sessionId}
+        isLocked={isLocked}
+        lockedAt={lockedAt}
+        lockedBy={lockedBy}
+        addendums={addendums}
+        onLockSession={handleLockSession}
+        onAddAddendum={handleAddAddendum}
+        bookingId={activeBookingId}
+        onCompleteAndInvoice={handleCompleteAndInvoice}
+      />
       <HistoryModal
         isOpen={isHistoryOpen}
         onClose={() => setIsHistoryOpen(false)}

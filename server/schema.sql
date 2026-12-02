@@ -49,6 +49,8 @@ CREATE TABLE IF NOT EXISTS public.providers (
       "accepts_walkin": true,
       "accepts_homecare": false
     }'::jsonb,
+    homecare_fee INTEGER DEFAULT 0,
+    homecare_coverage TEXT,
     is_active BOOLEAN DEFAULT true,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
@@ -56,6 +58,8 @@ CREATE TABLE IF NOT EXISTS public.providers (
 
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS province TEXT;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS village TEXT;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS homecare_fee INTEGER DEFAULT 0;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS homecare_coverage TEXT;
 
 -- 3. Tabel Layanan & Tarif Transparan
 CREATE TABLE IF NOT EXISTS public.services (
@@ -115,9 +119,26 @@ CREATE TABLE IF NOT EXISTS public.bookings (
     ),
     notes TEXT,
     consultation_session_id TEXT,
+    is_emergency_cleared BOOLEAN DEFAULT false,
+    consent_accepted BOOLEAN DEFAULT false,
+    companion_name TEXT,
+    companion_phone TEXT,
+    location_landmark TEXT,
+    rejection_reason TEXT,
+    checkin_pin TEXT,
+    homecare_fee INTEGER DEFAULT 0,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS is_emergency_cleared BOOLEAN DEFAULT false;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS consent_accepted BOOLEAN DEFAULT false;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS companion_name TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS companion_phone TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS location_landmark TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS checkin_pin TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS homecare_fee INTEGER DEFAULT 0;
 
 -- 6. Tabel Rekam Medis Sesi Konsultasi (Clinical Co-Pilot & SOAP)
 CREATE TABLE IF NOT EXISTS public.consultation_sessions (
@@ -140,12 +161,20 @@ CREATE TABLE IF NOT EXISTS public.consultation_sessions (
     identified_symptoms JSONB DEFAULT '[]'::jsonb,
     hypotheses JSONB DEFAULT '[]'::jsonb,
     history JSONB DEFAULT '[]'::jsonb,
-    soap_report JSONB
+    soap_report JSONB,
+    is_locked BOOLEAN DEFAULT false,
+    locked_at TIMESTAMP WITH TIME ZONE,
+    locked_by TEXT,
+    addendums JSONB DEFAULT '[]'::jsonb
 );
 
 ALTER TABLE public.consultation_sessions ADD COLUMN IF NOT EXISTS provider_id UUID REFERENCES public.providers(id) ON DELETE SET NULL;
 ALTER TABLE public.consultation_sessions ADD COLUMN IF NOT EXISTS patient_id UUID REFERENCES public.patients(id) ON DELETE SET NULL;
 ALTER TABLE public.consultation_sessions ADD COLUMN IF NOT EXISTS booking_id UUID REFERENCES public.bookings(id) ON DELETE SET NULL;
+ALTER TABLE public.consultation_sessions ADD COLUMN IF NOT EXISTS is_locked BOOLEAN DEFAULT false;
+ALTER TABLE public.consultation_sessions ADD COLUMN IF NOT EXISTS locked_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.consultation_sessions ADD COLUMN IF NOT EXISTS locked_by TEXT;
+ALTER TABLE public.consultation_sessions ADD COLUMN IF NOT EXISTS addendums JSONB DEFAULT '[]'::jsonb;
 ALTER TABLE public.consultation_sessions ADD COLUMN IF NOT EXISTS vital_signs JSONB DEFAULT '{
   "systolic": null,
   "diastolic": null,

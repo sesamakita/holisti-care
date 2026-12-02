@@ -1,7 +1,6 @@
 import { supabase } from '../services/supabaseService.js';
 
 const CLINIC_KINDS = ['clinic', 'therapy', 'home_practice'];
-const HOMECARE_KINDS = ['nurse_homecare', 'midwife_homecare'];
 
 const PROVIDER_KIND_LABELS = {
   clinic: 'Klinik Dokter Umum',
@@ -18,6 +17,7 @@ const PROVIDER_KIND_LABELS = {
 function buildProviderSearchText(provider) {
   const kindLabel = PROVIDER_KIND_LABELS[provider.provider_kind] || '';
   const verifiedText = provider.verification_status === 'verified' ? 'str sip terverifikasi' : '';
+  const homecareText = provider.schedule_info?.accepts_homecare ? 'homecare home visit layanan rumah' : '';
   const scheduleText = provider.schedule_info
     ? `${provider.schedule_info.days || ''} ${provider.schedule_info.hours || ''}`
     : '';
@@ -36,6 +36,8 @@ function buildProviderSearchText(provider) {
     provider.city,
     provider.province,
     provider.address,
+    provider.homecare_coverage,
+    homecareText,
     scheduleText,
     verifiedText,
     servicesText
@@ -64,7 +66,7 @@ export async function listProviders(req, res) {
     } else if (group === 'clinics') {
       query = query.in('provider_kind', CLINIC_KINDS);
     } else if (group === 'homecare') {
-      query = query.in('provider_kind', HOMECARE_KINDS);
+      query = query.or('provider_kind.in.(nurse_homecare,midwife_homecare),schedule_info->>accepts_homecare.eq.true');
     }
 
     if (province && province.trim() !== '') {

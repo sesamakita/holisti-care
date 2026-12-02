@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { SYSTEM_ANAMNESIS_PROMPT, SYSTEM_SOAP_PROMPT } from './promptTemplates.js';
+import { SYSTEM_ANAMNESIS_PROMPT, SYSTEM_SOAP_PROMPT, getSoapRoleGuidance } from './promptTemplates.js';
 
 /**
  * Membuat instance OpenAI client murni dari environment variable server (Vercel / .env admin)
@@ -82,16 +82,18 @@ export async function processAnamnesisTurn({ conversationHistory, patientRespons
 /**
  * Menghasilkan Resume Medis lengkap (format SOAP)
  */
-export async function generateSoapReport({ conversationHistory, patientProfile, vitalSigns }) {
+export async function generateSoapReport({ conversationHistory, patientProfile, vitalSigns, providerKind = null }) {
   const client = getClient();
   const model = process.env.AI_MODEL || 'gemini-2.5-flash';
 
   const contextText = buildClinicalContextText(patientProfile, vitalSigns);
+  const roleGuidance = getSoapRoleGuidance(providerKind);
+  const systemPrompt = [SYSTEM_SOAP_PROMPT, roleGuidance, contextText].filter(Boolean).join('\n\n');
 
   const messages = [
-    { 
-      role: 'system', 
-      content: contextText ? `${SYSTEM_SOAP_PROMPT}\n\n${contextText}` : SYSTEM_SOAP_PROMPT 
+    {
+      role: 'system',
+      content: systemPrompt
     },
     {
       role: 'user',

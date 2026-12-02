@@ -276,6 +276,20 @@ export async function apiConcludeSession(sessionId) {
   });
 }
 
+export async function apiLockSession(sessionId) {
+  return requestJson(`${API_BASE}/lock`, {
+    method: 'POST',
+    body: JSON.stringify({ sessionId })
+  });
+}
+
+export async function apiAddSessionAddendum(sessionId, note) {
+  return requestJson(`${API_BASE}/addendum`, {
+    method: 'POST',
+    body: JSON.stringify({ sessionId, note })
+  });
+}
+
 export async function apiGetHistory() {
   const data = await requestJson(`${API_BASE}/history`);
   return data.history || [];

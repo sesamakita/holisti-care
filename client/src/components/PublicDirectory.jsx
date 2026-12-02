@@ -10,7 +10,8 @@ import {
   X,
   CheckCircle2,
   Loader2,
-  ArrowUpRight
+  ArrowUpRight,
+  AlertTriangle
 } from 'lucide-react';
 import { apiListProviders, apiCreateBooking } from '../services/api';
 import { PROVIDER_KIND_MAP, formatRupiah, isHomecareKind, formatRegencyDisplay } from '../utils/holisticareHelpers';
@@ -28,10 +29,16 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
 
   // Booking Modal State
   const [selectedProvider, setSelectedProvider] = useState(null);
+  const [bookingMode, setBookingMode] = useState('clinic_appointment');
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [patientName, setPatientName] = useState('');
   const [patientPhone, setPatientPhone] = useState('');
   const [patientAddress, setPatientAddress] = useState('');
+  const [locationLandmark, setLocationLandmark] = useState('');
+  const [companionName, setCompanionName] = useState('');
+  const [companionPhone, setCompanionPhone] = useState('');
+  const [isEmergencyCleared, setIsEmergencyCleared] = useState(false);
+  const [consentAccepted, setConsentAccepted] = useState(false);
   const [scheduledDate, setScheduledDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [scheduledTime, setScheduledTime] = useState('09:00');
   const [chiefComplaint, setChiefComplaint] = useState('');
@@ -69,11 +76,18 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
   }, [loadProviders]);
 
   const openBookingModal = (provider) => {
+    const dedicatedHomecare = isHomecareKind(provider.provider_kind);
     setSelectedProvider(provider);
+    setBookingMode(dedicatedHomecare ? 'homecare_visit' : 'clinic_appointment');
     setSelectedServiceId(provider.services?.[0]?.id || '');
     setPatientName(auth?.profile?.full_name || '');
     setPatientPhone(auth?.profile?.phone || '');
     setPatientAddress(auth?.profile?.address || '');
+    setLocationLandmark('');
+    setCompanionName('');
+    setCompanionPhone('');
+    setIsEmergencyCleared(false);
+    setConsentAccepted(false);
     setChiefComplaint('');
     setBookingError(null);
     setBookingSuccess(null);
@@ -89,14 +103,18 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
     setBookingError(null);
     setSubmitting(true);
     try {
-      const homecare = isHomecareKind(selectedProvider.provider_kind);
       const res = await apiCreateBooking({
         provider_id: selectedProvider.id,
         service_id: selectedServiceId || null,
-        booking_type: homecare ? 'homecare_visit' : 'clinic_appointment',
+        booking_type: bookingMode,
         patient_name: patientName,
         patient_phone: patientPhone,
         patient_address: patientAddress,
+        location_landmark: locationLandmark,
+        companion_name: companionName,
+        companion_phone: companionPhone,
+        is_emergency_cleared: isEmergencyCleared,
+        consent_accepted: consentAccepted,
         chief_complaint: chiefComplaint,
         scheduled_date: scheduledDate,
         scheduled_time: scheduledTime
@@ -278,12 +296,19 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                       {kindMeta.label}
                     </span>
 
-                    {verified && (
-                      <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        STR/SIP
-                      </span>
-                    )}
+                    <div className="flex items-center gap-1.5">
+                      {!homecare && p.schedule_info?.accepts_homecare && (
+                        <span className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-teal-50 text-teal-800 border border-teal-300">
+                          Home Visit
+                        </span>
+                      )}
+                      {verified && (
+                        <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          STR/SIP
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* Title & Specialty */}
@@ -396,8 +421,19 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   <p className="text-xs text-slate-600 leading-relaxed">
                     {bookingSuccess.queue_number
                       ? `Nomor Antrean Estimasi Anda: ${bookingSuccess.queue_number}.`
-                      : 'Permintaan homecare Anda telah diteruskan ke perawat/bidan terkait.'}
+                      : 'Permintaan homecare Anda telah diteruskan ke nakes terkait.'}
                   </p>
+                  {bookingSuccess.checkin_pin && (
+                    <div className="mt-2 p-3 bg-emerald-50 border border-emerald-300 text-xs">
+                      <span className="swiss-label text-emerald-800 block">PIN Verifikasi Kedatangan</span>
+                      <span className="text-lg font-mono font-extrabold text-slate-900 tracking-widest">
+                        {bookingSuccess.checkin_pin}
+                      </span>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Berikan PIN ini kepada perawat/bidan/dokter saat tiba di rumah Anda.
+                      </p>
+                    </div>
+                  )}
                 </div>
                 <button
                   onClick={() => setSelectedProvider(null)}
@@ -490,17 +526,135 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   </div>
                 </div>
 
-                {isHomecareKind(selectedProvider.provider_kind) && (
+                {!isHomecareKind(selectedProvider.provider_kind) && selectedProvider.schedule_info?.accepts_homecare && (
                   <div>
-                    <label className="block swiss-label mb-1">Alamat Lengkap Kunjungan *</label>
-                    <textarea
-                      required
-                      rows={2}
-                      value={patientAddress}
-                      onChange={(e) => setPatientAddress(e.target.value)}
-                      placeholder="Jalan, nomor rumah, RT/RW, patokan..."
-                      className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
-                    />
+                    <label className="block swiss-label mb-1.5">Pilih Mode Layanan</label>
+                    <div className="grid grid-cols-2 border border-slate-300 divide-x divide-slate-300">
+                      <button
+                        type="button"
+                        onClick={() => setBookingMode('clinic_appointment')}
+                        className={`py-2.5 text-xs font-bold uppercase tracking-wider cursor-pointer ${
+                          bookingMode === 'clinic_appointment'
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        Datang ke Klinik
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBookingMode('homecare_visit')}
+                        className={`py-2.5 text-xs font-bold uppercase tracking-wider cursor-pointer ${
+                          bookingMode === 'homecare_visit'
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-white text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        Panggil ke Rumah
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {bookingMode === 'homecare_visit' && (
+                  <div className="space-y-3 p-3.5 bg-slate-50 border border-slate-300">
+                    <div className="flex items-start gap-2 p-2.5 bg-rose-50 border border-rose-300 text-[11px] text-rose-900 leading-relaxed">
+                      <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                      <span>
+                        <strong>Bukan Layanan IGD:</strong> Kondisi darurat (nyeri dada hebat, sesak berat, pingsan, perdarahan hebat) harus segera dibawa ke IGD terdekat atau hubungi <strong>119</strong>.
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs bg-white p-2.5 border border-slate-200">
+                      <div>
+                        <span className="swiss-label block">Biaya Kunjungan Rumah</span>
+                        <span className="font-mono font-bold text-slate-900">
+                          {selectedProvider.homecare_fee > 0
+                            ? formatRupiah(selectedProvider.homecare_fee)
+                            : 'Sesuai kesepakatan / Rp 0'}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="swiss-label block">Area Jangkauan</span>
+                        <span className="font-semibold text-slate-800">
+                          {selectedProvider.homecare_coverage || `${selectedProvider.district}, ${selectedProvider.city}`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block swiss-label mb-1">Alamat Lengkap Kunjungan *</label>
+                      <textarea
+                        required
+                        rows={2}
+                        value={patientAddress}
+                        onChange={(e) => setPatientAddress(e.target.value)}
+                        placeholder="Jalan, nomor rumah, RT/RW, desa/kelurahan..."
+                        className="w-full px-3 py-2 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block swiss-label mb-1">Patokan Rumah / Link Google Maps</label>
+                      <input
+                        type="text"
+                        value={locationLandmark}
+                        onChange={(e) => setLocationLandmark(e.target.value)}
+                        placeholder="cth: Sebelah masjid hijau / https://maps.app.goo.gl/..."
+                        className="w-full px-3 py-2 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block swiss-label mb-1">Nama Pendamping di Rumah *</label>
+                        <input
+                          type="text"
+                          required
+                          value={companionName}
+                          onChange={(e) => setCompanionName(e.target.value)}
+                          placeholder="Nama anggota keluarga"
+                          className="w-full px-3 py-2 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                        />
+                      </div>
+                      <div>
+                        <label className="block swiss-label mb-1">No. HP Pendamping *</label>
+                        <input
+                          type="tel"
+                          required
+                          value={companionPhone}
+                          onChange={(e) => setCompanionPhone(e.target.value)}
+                          placeholder="0812xxxx"
+                          className="w-full px-3 py-2 text-sm font-mono border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-start gap-2 text-xs text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={isEmergencyCleared}
+                        onChange={(e) => setIsEmergencyCleared(e.target.checked)}
+                        className="w-4 h-4 mt-0.5 accent-emerald-700 shrink-0"
+                      />
+                      <span>
+                        Saya memastikan pasien <strong>TIDAK</strong> dalam kondisi gawat darurat IGD saat ini.
+                      </span>
+                    </label>
+
+                    <label className="flex items-start gap-2 text-xs text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={consentAccepted}
+                        onChange={(e) => setConsentAccepted(e.target.checked)}
+                        className="w-4 h-4 mt-0.5 accent-emerald-700 shrink-0"
+                      />
+                      <span>
+                        Saya menyetujui tindakan keperawatan/terapi dilakukan di rumah dengan pendamping keluarga, serta pembatalan gratis hanya sebelum nakes berangkat.
+                      </span>
+                    </label>
                   </div>
                 )}
 

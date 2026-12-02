@@ -12,6 +12,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('directory');
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [pendingBookingForCopilot, setPendingBookingForCopilot] = useState(null);
+  const [pendingInvoiceBookingId, setPendingInvoiceBookingId] = useState(null);
 
   // Validasi token tersimpan saat aplikasi dimuat
   useEffect(() => {
@@ -65,6 +66,11 @@ export default function App() {
     setActiveTab('copilot');
   };
 
+  const handleCompleteBookingAndInvoice = (bookingId) => {
+    setPendingInvoiceBookingId(bookingId);
+    setActiveTab('provider');
+  };
+
   const role = auth?.profile?.role;
   const isPractitioner = role === 'clinic' || role === 'homecare';
 
@@ -97,6 +103,8 @@ export default function App() {
           <ProviderDashboard
             auth={auth}
             onStartCopilotFromBooking={handleStartCopilotFromBooking}
+            pendingInvoiceBookingId={pendingInvoiceBookingId}
+            onClearPendingInvoiceBooking={() => setPendingInvoiceBookingId(null)}
           />
         )}
 
@@ -104,6 +112,7 @@ export default function App() {
           <ClinicalCopilotView
             pendingBooking={pendingBookingForCopilot}
             onClearPendingBooking={() => setPendingBookingForCopilot(null)}
+            onCompleteBookingAndInvoice={handleCompleteBookingAndInvoice}
           />
         )}
       </div>
