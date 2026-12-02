@@ -11,7 +11,7 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
   } = liveAnalysis || {};
 
   return (
-    <aside className="w-full lg:w-96 bg-white border-l border-slate-200 flex flex-col lg:h-[calc(100vh-8.5rem)] overflow-y-auto min-w-0">
+    <aside className="w-full bg-white flex flex-col lg:h-full overflow-y-auto min-w-0">
       {/* Panel Title */}
       <div className="p-4 border-b border-slate-100 bg-slate-50/60 sticky top-0 z-10 backdrop-blur-xs flex items-center justify-between">
         <div className="flex items-center gap-2">
