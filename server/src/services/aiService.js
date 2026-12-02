@@ -2,18 +2,18 @@ import OpenAI from 'openai';
 import { SYSTEM_ANAMNESIS_PROMPT, SYSTEM_SOAP_PROMPT } from './promptTemplates.js';
 
 /**
- * Membuat instance OpenAI client berdasarkan config request atau env
+ * Membuat instance OpenAI client murni dari environment variable server (Vercel / .env admin)
  */
-function getClient(overrideConfig = {}) {
-  const baseURL = overrideConfig.providerBaseUrl || process.env.AI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/';
-  const apiKey = overrideConfig.apiKey || process.env.AI_API_KEY;
+function getClient() {
+  const baseURL = process.env.AI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/';
+  const apiKey = process.env.AI_API_KEY || process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY;
 
   if (!apiKey) {
-    throw new Error('API Key belum diisi. Masukkan API Key di pengaturan aplikasi (Settings) atau file .env server.');
+    throw new Error('Layanan AI belum dikonfigurasi pada server (AI_API_KEY belum tersedia di environment).');
   }
 
   return new OpenAI({
-    baseURL: baseURL.trim().replace(/\/+$/, '') + (baseURL.endsWith('/v1') || baseURL.endsWith('/openai') || baseURL.endsWith('/v1beta/openai') ? '' : ''),
+    baseURL: baseURL.trim().replace(/\/+$/, ''),
     apiKey: apiKey.trim(),
   });
 }
@@ -46,9 +46,9 @@ function buildClinicalContextText(patientProfile, vitalSigns) {
 /**
  * Memproses 1 giliran anamnesis (evaluasi input pasien dan hasilkan 1 pertanyaan terarah berikutnya)
  */
-export async function processAnamnesisTurn({ conversationHistory, patientResponse, patientProfile, vitalSigns, overrideConfig = {} }) {
-  const client = getClient(overrideConfig);
-  const model = overrideConfig.model || process.env.AI_MODEL || 'gemini-2.5-flash';
+export async function processAnamnesisTurn({ conversationHistory, patientResponse, patientProfile, vitalSigns }) {
+  const client = getClient();
+  const model = process.env.AI_MODEL || 'gemini-2.5-flash';
 
   const contextText = buildClinicalContextText(patientProfile, vitalSigns);
 
@@ -82,9 +82,9 @@ export async function processAnamnesisTurn({ conversationHistory, patientRespons
 /**
  * Menghasilkan Resume Medis lengkap (format SOAP)
  */
-export async function generateSoapReport({ conversationHistory, patientProfile, vitalSigns, overrideConfig = {} }) {
-  const client = getClient(overrideConfig);
-  const model = overrideConfig.model || process.env.AI_MODEL || 'gemini-2.5-flash';
+export async function generateSoapReport({ conversationHistory, patientProfile, vitalSigns }) {
+  const client = getClient();
+  const model = process.env.AI_MODEL || 'gemini-2.5-flash';
 
   const contextText = buildClinicalContextText(patientProfile, vitalSigns);
 

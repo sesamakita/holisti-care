@@ -10,7 +10,6 @@ const PROVIDER_BASE = '/api/provider';
 const BOOKINGS_BASE = '/api/bookings';
 
 const AUTH_STORAGE_KEY = 'holisticare_auth_session';
-const AI_CONFIG_KEY = 'holisticare_ai_config';
 
 export function getSavedToken() {
   try {
@@ -93,27 +92,6 @@ async function requestJson(url, options = {}) {
   }
 
   return data;
-}
-
-// Helper membaca config AI dari localStorage
-export function getSavedConfig() {
-  try {
-    const raw = localStorage.getItem(AI_CONFIG_KEY) || localStorage.getItem('dokter_ai_config');
-    if (raw) {
-      return JSON.parse(raw);
-    }
-  } catch (e) {
-    console.error('Error reading localStorage config:', e);
-  }
-  return {
-    providerBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/',
-    apiKey: '',
-    model: 'gemini-2.5-flash'
-  };
-}
-
-export function saveConfig(config) {
-  localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(config));
 }
 
 /**
@@ -285,18 +263,16 @@ export async function apiStartSession(payload = {}) {
 }
 
 export async function apiSendMessage(sessionId, patientResponse) {
-  const config = getSavedConfig();
   return requestJson(`${API_BASE}/message`, {
     method: 'POST',
-    body: JSON.stringify({ sessionId, patientResponse, config })
+    body: JSON.stringify({ sessionId, patientResponse })
   });
 }
 
 export async function apiConcludeSession(sessionId) {
-  const config = getSavedConfig();
   return requestJson(`${API_BASE}/conclude`, {
     method: 'POST',
-    body: JSON.stringify({ sessionId, config })
+    body: JSON.stringify({ sessionId })
   });
 }
 

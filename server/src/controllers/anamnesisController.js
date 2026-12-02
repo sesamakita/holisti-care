@@ -96,7 +96,7 @@ export async function startSession(req, res) {
  */
 export async function handleMessage(req, res) {
   try {
-    const { sessionId, patientResponse, config } = req.body;
+    const { sessionId, patientResponse } = req.body;
 
     if (!sessionId) {
       return res.status(400).json({ success: false, message: 'SessionId wajib diisi.' });
@@ -158,8 +158,7 @@ export async function handleMessage(req, res) {
       conversationHistory: session.history,
       patientResponse: cleanResponse,
       patientProfile: session.patientInfo,
-      vitalSigns: session.vitalSigns,
-      overrideConfig: config || {}
+      vitalSigns: session.vitalSigns
     });
 
     session.turn += 1;
@@ -197,7 +196,7 @@ export async function handleMessage(req, res) {
  */
 export async function concludeSession(req, res) {
   try {
-    const { sessionId, config } = req.body;
+    const { sessionId } = req.body;
 
     if (!sessionId) {
       return res.status(400).json({ success: false, message: 'SessionId wajib diisi.' });
@@ -228,8 +227,7 @@ export async function concludeSession(req, res) {
     const soapReport = await generateSoapReport({
       conversationHistory: session.history,
       patientProfile: session.patientInfo,
-      vitalSigns: session.vitalSigns,
-      overrideConfig: config || {}
+      vitalSigns: session.vitalSigns
     });
 
     session.isConcluded = true;

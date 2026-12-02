@@ -2,12 +2,11 @@ import React, { useState, useEffect, useCallback } from 'react';
 import ChatWindow from './ChatWindow';
 import MessageInput from './MessageInput';
 import LiveSummaryPanel from './LiveSummaryPanel';
-import SettingsModal from './SettingsModal';
 import SoapModal from './SoapModal';
 import HistoryModal from './HistoryModal';
 import TriageModal from './TriageModal';
 import PatientsManagementModal from './PatientsManagementModal';
-import { apiStartSession, apiSendMessage, apiConcludeSession, apiGetSessionDetail, getSavedConfig } from '../services/api';
+import { apiStartSession, apiSendMessage, apiConcludeSession, apiGetSessionDetail } from '../services/api';
 import {
   AlertCircle,
   MessageSquare,
@@ -15,8 +14,7 @@ import {
   Stethoscope,
   Users,
   History,
-  RotateCcw,
-  Settings
+  RotateCcw
 } from 'lucide-react';
 
 function UrgencyBadge({ urgencyLevel }) {
@@ -65,7 +63,6 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
   const [loadingConclude, setLoadingConclude] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
 
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isSoapOpen, setIsSoapOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isTriageOpen, setIsTriageOpen] = useState(false);
@@ -133,13 +130,6 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
 
   const handleSendMessage = async (text) => {
     if (!sessionId || isLoading) return;
-
-    const config = getSavedConfig();
-    if (!config.apiKey) {
-      setIsSettingsOpen(true);
-      setErrorMessage('Silakan isi API Key Anda terlebih dahulu pada jendela Pengaturan API.');
-      return;
-    }
 
     setErrorMessage(null);
     const updatedMessages = [...messages, { role: 'user', content: text }];
@@ -253,13 +243,6 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
       label: 'Riwayat',
       icon: History,
       onClick: () => setIsHistoryOpen(true)
-    },
-    {
-      id: 'api',
-      label: 'Pengaturan API',
-      shortLabel: 'API',
-      icon: Settings,
-      onClick: () => setIsSettingsOpen(true)
     }
   ];
 
@@ -301,8 +284,8 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
           </div>
         </div>
 
-        {/* 4-Cell Relocated Action Strip on Mobile/Tablet */}
-        <div className="grid grid-cols-4 divide-x divide-slate-300 border-b border-slate-300">
+        {/* 3-Cell Relocated Action Strip on Mobile/Tablet */}
+        <div className="grid grid-cols-3 divide-x divide-slate-300 border-b border-slate-300">
           {actionItems.map((item) => {
             const Icon = item.icon;
             return (
@@ -436,7 +419,6 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
         </div>
       </main>
 
-      <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
       <SoapModal isOpen={isSoapOpen} onClose={() => setIsSoapOpen(false)} soapReport={soapReport} />
       <HistoryModal
         isOpen={isHistoryOpen}
