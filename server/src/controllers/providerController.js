@@ -136,11 +136,16 @@ export async function upsertService(req, res) {
       return res.status(400).json({ success: false, message: 'Nama layanan wajib diisi.' });
     }
 
+    const allowedModes = ['clinic', 'homecare', 'both'];
+    const resolvedMode = allowedModes.includes(service_mode)
+      ? service_mode
+      : (req.profile.role === 'homecare' ? 'homecare' : 'clinic');
+
     const payload = {
       provider_id: provider.id,
       title: title.trim(),
       description: description?.trim() || '',
-      service_mode: service_mode || (req.profile.role === 'homecare' ? 'homecare' : 'clinic'),
+      service_mode: resolvedMode,
       price: parseInt(price, 10) || 0,
       duration_minutes: parseInt(duration_minutes, 10) || 30,
       is_active: is_active !== undefined ? Boolean(is_active) : true

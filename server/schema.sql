@@ -67,12 +67,15 @@ CREATE TABLE IF NOT EXISTS public.services (
     provider_id UUID NOT NULL REFERENCES public.providers(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     description TEXT,
-    service_mode TEXT NOT NULL DEFAULT 'clinic' CHECK (service_mode IN ('clinic', 'homecare')),
+    service_mode TEXT NOT NULL DEFAULT 'clinic' CHECK (service_mode IN ('clinic', 'homecare', 'both')),
     price INTEGER NOT NULL DEFAULT 0,
     duration_minutes INTEGER DEFAULT 30,
     is_active BOOLEAN DEFAULT true,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+ALTER TABLE public.services DROP CONSTRAINT IF EXISTS services_service_mode_check;
+ALTER TABLE public.services ADD CONSTRAINT services_service_mode_check CHECK (service_mode IN ('clinic', 'homecare', 'both'));
 
 -- 4. Tabel Master Pasien (Dengan Isolasi Multi-Tenant per Provider)
 CREATE TABLE IF NOT EXISTS public.patients (

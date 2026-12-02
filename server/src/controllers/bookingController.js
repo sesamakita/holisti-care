@@ -41,6 +41,38 @@ export async function createBooking(req, res) {
     const supportsHomecare = isDedicatedHomecare || Boolean(provider.schedule_info?.accepts_homecare);
     const resolvedType = booking_type || (isDedicatedHomecare ? 'homecare_visit' : 'clinic_appointment');
 
+    if (service_id) {
+      const { data: providerServices } = await req.db
+        .from('services')
+        .select('id, service_mode')
+        .eq('provider_id', provider_id);
+
+      const selectedSvc = (providerServices || []).find((s) => s.id === service_id);
+      if (!selectedSvc) {
+        return res.status(400).json({
+          success: false,
+          message: 'Layanan yang dipilih tidak ditemukan pada penyedia ini.'
+        });
+      }
+
+      const hasHomecareCapable = (providerServices || []).some(
+        (s) => s.service_mode === 'homecare' || s.service_mode === 'both'
+      );
+
+      if (resolvedType === 'homecare_visit' && selectedSvc.service_mode === 'clinic' && hasHomecareCapable) {
+        return res.status(400).json({
+          success: false,
+          message: 'Layanan yang dipilih hanya tersedia untuk kunjungan di klinik, bukan panggilan ke rumah.'
+        });
+      }
+      if (resolvedType === 'clinic_appointment' && selectedSvc.service_mode === 'homecare') {
+        return res.status(400).json({
+          success: false,
+          message: 'Layanan yang dipilih khusus untuk kunjungan homecare (panggilan ke rumah).'
+        });
+      }
+    }
+
     // Guardrail aturan Homecare (Layanan di Rumah)
     if (resolvedType === 'homecare_visit') {
       if (!supportsHomecare) {

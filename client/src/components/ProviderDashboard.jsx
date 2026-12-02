@@ -55,6 +55,12 @@ const getJakartaDateStr = () =>
     day: '2-digit'
   }).format(new Date());
 
+const SERVICE_MODE_META = {
+  clinic: { label: 'Klinik Saja', badge: 'bg-slate-100 text-slate-700 border-slate-300' },
+  both: { label: 'Klinik + Homecare', badge: 'bg-teal-50 text-teal-800 border-teal-300' },
+  homecare: { label: 'Homecare Saja', badge: 'bg-indigo-50 text-indigo-800 border-indigo-300' }
+};
+
 const EMPTY_PATIENT_FORM = {
   id: null,
   no_rm: '',
@@ -108,6 +114,7 @@ export default function ProviderDashboard({
   const [svcPrice, setSvcPrice] = useState('');
   const [svcDuration, setSvcDuration] = useState('30');
   const [svcDesc, setSvcDesc] = useState('');
+  const [svcMode, setSvcMode] = useState('');
 
   // Multi-Item Invoice Modal & Payment Picker & Print Preview
   const [invoiceBooking, setInvoiceBooking] = useState(null);
@@ -416,13 +423,14 @@ export default function ProviderDashboard({
         price: Number(svcPrice) || 0,
         duration_minutes: Number(svcDuration) || 30,
         description: svcDesc,
-        service_mode: roleIsHomecare ? 'homecare' : 'clinic'
+        service_mode: svcMode || (roleIsHomecare ? 'homecare' : 'clinic')
       });
       setEditingServiceId(null);
       setSvcTitle('');
       setSvcPrice('');
       setSvcDuration('30');
       setSvcDesc('');
+      setSvcMode('');
       showToast(editingServiceId ? 'Layanan berhasil diperbarui.' : 'Layanan berhasil ditambahkan.');
       loadAll();
     } catch (err) {
@@ -436,6 +444,7 @@ export default function ProviderDashboard({
     setSvcPrice(String(svc.price ?? 0));
     setSvcDuration(String(svc.duration_minutes ?? 30));
     setSvcDesc(svc.description || '');
+    setSvcMode(svc.service_mode || (roleIsHomecare ? 'homecare' : 'clinic'));
   };
 
   const handleCancelEditService = () => {
@@ -444,6 +453,7 @@ export default function ProviderDashboard({
     setSvcPrice('');
     setSvcDuration('30');
     setSvcDesc('');
+    setSvcMode('');
   };
 
   const handleDeleteService = async (id) => {
@@ -511,20 +521,24 @@ export default function ProviderDashboard({
     }
   };
 
-  const handleSaveProfile = async (e) => {
+  const saveProviderSettings = async (e, successMessage) => {
     e.preventDefault();
     setSavingProfile(true);
     try {
       const res = await apiUpdateMyProvider(profileForm);
       setProvider(res.provider);
       setProfileForm(res.provider);
-      showToast('Profil praktek & kredensial disimpan.');
+      showToast(successMessage);
     } catch (err) {
       alert(err.message);
     } finally {
       setSavingProfile(false);
     }
   };
+
+  const handleSaveProfile = (e) => saveProviderSettings(e, 'Profil praktek & kredensial disimpan.');
+  const handleSaveHomecareSettings = (e) =>
+    saveProviderSettings(e, 'Aturan & tarif panggilan ke rumah (Homecare) disimpan.');
 
   if (loading && !provider) {
     return (
@@ -587,6 +601,32 @@ export default function ProviderDashboard({
                   <ShieldCheck className="w-3.5 h-3.5" />
                   STR/SIP
                 </span>
+              )}
+              {provider?.schedule_info?.accepts_homecare || roleIsHomecare ? (
+                <button
+                  type="button"
+                  onClick={() => setSubTab('services')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-800 border border-indigo-300 hover:bg-indigo-100 cursor-pointer"
+                  title="Klik untuk atur tarif panggilan ke rumah"
+                >
+                  <Home className="w-3 h-3" />
+                  <span>
+                    Homecare Aktif • Transport{' '}
+                    {Number(provider?.homecare_fee) > 0
+                      ? formatRupiah(provider.homecare_fee)
+                      : 'Rp 0 / Kesepakatan'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSubTab('services')}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-300 hover:bg-slate-200 cursor-pointer"
+                  title="Klik untuk mengaktifkan layanan & tarif panggilan ke rumah"
+                >
+                  <Home className="w-3 h-3" />
+                  <span>Klinik Saja (Homecare Nonaktif)</span>
+                </button>
               )}
             </div>
             <p className="text-xs text-slate-500 mt-1">
@@ -1064,112 +1104,251 @@ export default function ProviderDashboard({
         </div>
       )}
 
-      {/* TAB 4: SERVICES */}
+      {/* TAB 4: SERVICES & HOMECARE TARIFF */}
       {subTab === 'services' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 bg-slate-300 gap-px border border-slate-300">
-          <form onSubmit={handleSaveService} className="bg-white p-5 space-y-3.5">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                {editingServiceId ? 'Edit Layanan & Tarif' : 'Tambah Layanan & Tarif'}
-              </h2>
-              {editingServiceId && (
-                <button
-                  type="button"
-                  onClick={handleCancelEditService}
-                  className="text-[10px] font-bold uppercase text-rose-700 hover:underline cursor-pointer"
+        <div className="space-y-5 min-w-0">
+          {profileForm && (
+            <form
+              onSubmit={handleSaveHomecareSettings}
+              className="bg-white border border-slate-300 p-5 space-y-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                    <Home className="w-4 h-4 text-indigo-700" />
+                    <span>Aturan & Tarif Panggilan ke Rumah (Homecare)</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Atur biaya transport/kunjungan rumah dan area jangkauan agar tampil transparan ke pasien.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 px-3 py-2 border border-slate-300 bg-slate-50 text-xs font-bold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(profileForm.schedule_info?.accepts_homecare) || roleIsHomecare}
+                    disabled={roleIsHomecare}
+                    onChange={(e) =>
+                      setProfileForm({
+                        ...profileForm,
+                        schedule_info: {
+                          ...(profileForm.schedule_info || {}),
+                          accepts_homecare: e.target.checked
+                        }
+                      })
+                    }
+                    className="w-4 h-4 accent-emerald-700"
+                  />
+                  <span>
+                    {roleIsHomecare
+                      ? 'Akun Homecare Aktif'
+                      : 'Aktifkan Layanan Panggilan ke Rumah'}
+                  </span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+                <div className="md:col-span-4">
+                  <label className="block swiss-label mb-1">
+                    Biaya Kunjungan / Transport Homecare (Rp)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="5000"
+                    value={profileForm.homecare_fee ?? 0}
+                    onChange={(e) =>
+                      setProfileForm({
+                        ...profileForm,
+                        homecare_fee: Number(e.target.value) || 0
+                      })
+                    }
+                    placeholder="cth: 50000"
+                    className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                  />
+                </div>
+                <div className="md:col-span-5">
+                  <label className="block swiss-label mb-1">Area Jangkauan Homecare</label>
+                  <input
+                    type="text"
+                    value={profileForm.homecare_coverage || ''}
+                    onChange={(e) =>
+                      setProfileForm({
+                        ...profileForm,
+                        homecare_coverage: e.target.value
+                      })
+                    }
+                    placeholder="cth: Radius 10 km / Kemang, Cilandak, Pasar Minggu"
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                  />
+                </div>
+                <div className="md:col-span-3 md:pt-5">
+                  <button
+                    type="submit"
+                    disabled={savingProfile}
+                    className="w-full py-2.5 px-4 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer min-h-[42px]"
+                  >
+                    {savingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>Simpan Tarif Homecare</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-3 bg-slate-50 border border-slate-200 text-xs text-slate-700 grid grid-cols-1 md:grid-cols-3 gap-2">
+                <div>
+                  <span className="font-bold text-slate-900 block">1. Rumus Tagihan Pasien</span>
+                  <span>Tarif Layanan/Tindakan + Biaya Kunjungan Homecare (flat per visit).</span>
+                </div>
+                <div>
+                  <span className="font-bold text-slate-900 block">2. Otomatis di Invoice</span>
+                  <span>Biaya kunjungan di-snapshot saat booking dan otomatis masuk baris item saat Buat Invoice.</span>
+                </div>
+                <div>
+                  <span className="font-bold text-slate-900 block">3. Filter Mode Layanan</span>
+                  <span>Tentukan tiap tindakan di bawah apakah untuk Klinik Saja, Homecare, atau Keduanya.</span>
+                </div>
+              </div>
+            </form>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 bg-slate-300 gap-px border border-slate-300">
+            <form onSubmit={handleSaveService} className="bg-white p-5 space-y-3.5">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                  {editingServiceId ? 'Edit Layanan & Tarif' : 'Tambah Layanan & Tarif'}
+                </h2>
+                {editingServiceId && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEditService}
+                    className="text-[10px] font-bold uppercase text-rose-700 hover:underline cursor-pointer"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+              </div>
+              <div>
+                <label className="block swiss-label mb-1">Nama Layanan *</label>
+                <input
+                  type="text"
+                  required
+                  value={svcTitle}
+                  onChange={(e) => setSvcTitle(e.target.value)}
+                  placeholder={roleIsHomecare ? 'cth: Perawatan Luka Diabetes' : 'cth: Konsultasi Dokter Umum'}
+                  className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
+                />
+              </div>
+              <div>
+                <label className="block swiss-label mb-1">Mode Layanan *</label>
+                <select
+                  value={svcMode || (roleIsHomecare ? 'homecare' : 'clinic')}
+                  onChange={(e) => setSvcMode(e.target.value)}
+                  className="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
                 >
-                  Batal Edit
-                </button>
+                  <option value="clinic">Klinik Saja (Datang ke Tempat)</option>
+                  <option value="both">Klinik & Panggil ke Rumah (Homecare)</option>
+                  <option value="homecare">Homecare Saja (Khusus ke Rumah)</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block swiss-label mb-1">Tarif Tindakan (Rp) *</label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={svcPrice}
+                    onChange={(e) => setSvcPrice(e.target.value)}
+                    placeholder="150000"
+                    className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 focus:outline-none focus:border-emerald-700"
+                  />
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Durasi (Menit)</label>
+                  <input
+                    type="number"
+                    min={10}
+                    value={svcDuration}
+                    onChange={(e) => setSvcDuration(e.target.value)}
+                    className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 focus:outline-none focus:border-emerald-700"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block swiss-label mb-1">Deskripsi Singkat</label>
+                <textarea
+                  rows={2}
+                  value={svcDesc}
+                  onChange={(e) => setSvcDesc(e.target.value)}
+                  className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
+              >
+                {editingServiceId ? 'Simpan Perubahan' : 'Simpan Layanan'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-2 bg-white divide-y divide-slate-200">
+              {services.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  Belum ada layanan terdaftar. Tambahkan layanan agar tampil di direktori publik HolistiCare.
+                </div>
+              ) : (
+                services.map((s) => {
+                  const modeMeta = SERVICE_MODE_META[s.service_mode] || SERVICE_MODE_META.clinic;
+                  const homecareReady =
+                    (provider?.schedule_info?.accepts_homecare || roleIsHomecare) &&
+                    s.service_mode !== 'clinic';
+                  const totalHomecareEst =
+                    (Number(s.price) || 0) + (Number(provider?.homecare_fee) || 0);
+
+                  return (
+                    <div key={s.id} className="p-4 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-sm font-bold text-slate-900">{s.title}</h3>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${modeMeta.badge}`}
+                          >
+                            {modeMeta.label}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          {s.description || `${s.duration_minutes} menit`}
+                        </p>
+                        {homecareReady && (
+                          <p className="text-[11px] font-mono text-indigo-800 mt-1">
+                            Estimasi Panggil ke Rumah (Tindakan + Transport):{' '}
+                            <span className="font-bold">{formatRupiah(totalHomecareEst)}</span>
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-sm font-extrabold font-mono text-emerald-700 swiss-tabular mr-1">
+                          {formatRupiah(s.price)}
+                        </span>
+                        <button
+                          onClick={() => handleStartEditService(s)}
+                          title="Edit layanan"
+                          className="w-10 h-10 flex items-center justify-center border border-slate-300 bg-white hover:bg-slate-900 hover:text-white text-slate-700 cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleDeleteService(s.id)}
+                          title="Hapus layanan"
+                          className="w-10 h-10 flex items-center justify-center border border-slate-200 text-slate-400 hover:text-rose-700 hover:border-rose-300 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
-            <div>
-              <label className="block swiss-label mb-1">Nama Layanan *</label>
-              <input
-                type="text"
-                required
-                value={svcTitle}
-                onChange={(e) => setSvcTitle(e.target.value)}
-                placeholder={roleIsHomecare ? 'cth: Perawatan Luka Diabetes' : 'cth: Konsultasi Dokter Umum'}
-                className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block swiss-label mb-1">Tarif (Rp) *</label>
-                <input
-                  type="number"
-                  required
-                  min={0}
-                  value={svcPrice}
-                  onChange={(e) => setSvcPrice(e.target.value)}
-                  placeholder="150000"
-                  className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 focus:outline-none focus:border-emerald-700"
-                />
-              </div>
-              <div>
-                <label className="block swiss-label mb-1">Durasi (Menit)</label>
-                <input
-                  type="number"
-                  min={10}
-                  value={svcDuration}
-                  onChange={(e) => setSvcDuration(e.target.value)}
-                  className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 focus:outline-none focus:border-emerald-700"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block swiss-label mb-1">Deskripsi Singkat</label>
-              <textarea
-                rows={2}
-                value={svcDesc}
-                onChange={(e) => setSvcDesc(e.target.value)}
-                className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
-              />
-            </div>
-            <button
-              type="submit"
-              className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
-            >
-              {editingServiceId ? 'Simpan Perubahan' : 'Simpan Layanan'}
-            </button>
-          </form>
-
-          <div className="lg:col-span-2 bg-white divide-y divide-slate-200">
-            {services.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500">
-                Belum ada layanan terdaftar. Tambahkan layanan agar tampil di direktori publik HolistiCare.
-              </div>
-            ) : (
-              services.map((s) => (
-                <div key={s.id} className="p-4 flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900">{s.title}</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      {s.description || `${s.duration_minutes} menit • ${s.service_mode}`}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-sm font-extrabold font-mono text-emerald-700 swiss-tabular mr-1">
-                      {formatRupiah(s.price)}
-                    </span>
-                    <button
-                      onClick={() => handleStartEditService(s)}
-                      title="Edit layanan"
-                      className="w-10 h-10 flex items-center justify-center border border-slate-300 bg-white hover:bg-slate-900 hover:text-white text-slate-700 cursor-pointer"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                    <button
-                      onClick={() => handleDeleteService(s.id)}
-                      title="Hapus layanan"
-                      className="w-10 h-10 flex items-center justify-center border border-slate-200 text-slate-400 hover:text-rose-700 hover:border-rose-300 hover:bg-rose-50 cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
           </div>
         </div>
       )}

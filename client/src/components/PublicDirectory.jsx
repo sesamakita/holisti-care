@@ -75,11 +75,26 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
     return () => clearTimeout(timer);
   }, [loadProviders]);
 
+  const getServicesForMode = (provider, mode) => {
+    const all = provider?.services || [];
+    if (all.length === 0) return [];
+    if (mode === 'homecare_visit') {
+      const homecareReady = all.filter(
+        (s) => s.service_mode === 'homecare' || s.service_mode === 'both'
+      );
+      return homecareReady.length > 0 ? homecareReady : all;
+    }
+    const clinicReady = all.filter((s) => s.service_mode !== 'homecare');
+    return clinicReady.length > 0 ? clinicReady : all;
+  };
+
   const openBookingModal = (provider) => {
     const dedicatedHomecare = isHomecareKind(provider.provider_kind);
+    const initialMode = dedicatedHomecare ? 'homecare_visit' : 'clinic_appointment';
+    const initialServices = getServicesForMode(provider, initialMode);
     setSelectedProvider(provider);
-    setBookingMode(dedicatedHomecare ? 'homecare_visit' : 'clinic_appointment');
-    setSelectedServiceId(provider.services?.[0]?.id || '');
+    setBookingMode(initialMode);
+    setSelectedServiceId(initialServices[0]?.id || '');
     setPatientName(auth?.profile?.full_name || '');
     setPatientPhone(auth?.profile?.phone || '');
     setPatientAddress(auth?.profile?.address || '');
@@ -91,6 +106,14 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
     setChiefComplaint('');
     setBookingError(null);
     setBookingSuccess(null);
+  };
+
+  const handleSwitchBookingMode = (nextMode) => {
+    setBookingMode(nextMode);
+    const validList = getServicesForMode(selectedProvider, nextMode);
+    if (!validList.some((s) => s.id === selectedServiceId)) {
+      setSelectedServiceId(validList[0]?.id || '');
+    }
   };
 
   const handleSubmitBooking = async (e) => {
@@ -352,26 +375,54 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   )}
 
                   {/* Services Table: max 3 visible rows, vertical scroll if more */}
-                  {p.services && p.services.length > 0 && (
+                  {((p.services && p.services.length > 0) || homecare || p.schedule_info?.accepts_homecare) && (
                     <div className="pt-2.5 border-t border-slate-200 space-y-1.5 min-h-0 flex-1 flex flex-col justify-end">
-                      <div className="flex items-center justify-between">
-                        <p className="swiss-label">Layanan & Tarif ({p.services.length})</p>
-                        {p.services.length > 3 && (
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
-                            Skrol ↓
-                          </span>
-                        )}
-                      </div>
-                      <div className="max-h-[108px] overflow-y-auto divide-y divide-slate-100 border border-slate-200">
-                        {p.services.map((s) => (
-                          <div key={s.id} className="flex items-center justify-between px-2.5 py-2 text-xs bg-slate-50/50">
-                            <span className="text-slate-700 font-medium truncate pr-2">{s.title}</span>
-                            <span className="font-mono font-bold text-slate-900 shrink-0 swiss-tabular">
-                              {formatRupiah(s.price)}
-                            </span>
+                      {p.services && p.services.length > 0 && (
+                        <>
+                          <div className="flex items-center justify-between">
+                            <p className="swiss-label">Layanan & Tarif ({p.services.length})</p>
+                            {p.services.length > 3 && (
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                                Skrol ↓
+                              </span>
+                            )}
                           </div>
-                        ))}
-                      </div>
+                          <div className="max-h-[96px] overflow-y-auto divide-y divide-slate-100 border border-slate-200">
+                            {p.services.map((s) => (
+                              <div key={s.id} className="flex items-center justify-between px-2.5 py-2 text-xs bg-slate-50/50 gap-2">
+                                <span className="text-slate-700 font-medium truncate">
+                                  {s.title}
+                                  {s.service_mode === 'both' && (
+                                    <span className="ml-1.5 text-[9px] font-bold uppercase text-teal-700">
+                                      • Klinik/Home
+                                    </span>
+                                  )}
+                                  {s.service_mode === 'homecare' && (
+                                    <span className="ml-1.5 text-[9px] font-bold uppercase text-indigo-700">
+                                      • Homecare
+                                    </span>
+                                  )}
+                                </span>
+                                <span className="font-mono font-bold text-slate-900 shrink-0 swiss-tabular">
+                                  {formatRupiah(s.price)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                      {(homecare || p.schedule_info?.accepts_homecare) && (
+                        <div className="flex items-center justify-between px-2.5 py-1.5 bg-indigo-50/70 border border-indigo-200 text-[11px]">
+                          <span className="font-bold uppercase tracking-wider text-indigo-900">
+                            Transport Homecare
+                          </span>
+                          <span className="font-mono font-bold text-indigo-950 swiss-tabular">
+                            {Number(p.homecare_fee) > 0
+                              ? formatRupiah(p.homecare_fee)
+                              : 'Rp 0 / Kesepakatan'}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -463,22 +514,25 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   </div>
                 )}
 
-                {selectedProvider.services?.length > 0 && (
-                  <div>
-                    <label className="block swiss-label mb-1">Pilih Layanan</label>
-                    <select
-                      value={selectedServiceId}
-                      onChange={(e) => setSelectedServiceId(e.target.value)}
-                      className="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
-                    >
-                      {selectedProvider.services.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.title} — {formatRupiah(s.price)} ({s.duration_minutes} mnt)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
+                {selectedProvider.services?.length > 0 && (() => {
+                  const modalServices = getServicesForMode(selectedProvider, bookingMode);
+                  return (
+                    <div>
+                      <label className="block swiss-label mb-1">Pilih Layanan</label>
+                      <select
+                        value={selectedServiceId}
+                        onChange={(e) => setSelectedServiceId(e.target.value)}
+                        className="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                      >
+                        {modalServices.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.title} — {formatRupiah(s.price)} ({s.duration_minutes} mnt)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  );
+                })()}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -532,7 +586,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                     <div className="grid grid-cols-2 border border-slate-300 divide-x divide-slate-300">
                       <button
                         type="button"
-                        onClick={() => setBookingMode('clinic_appointment')}
+                        onClick={() => handleSwitchBookingMode('clinic_appointment')}
                         className={`py-2.5 text-xs font-bold uppercase tracking-wider cursor-pointer ${
                           bookingMode === 'clinic_appointment'
                             ? 'bg-slate-900 text-white'
@@ -543,7 +597,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                       </button>
                       <button
                         type="button"
-                        onClick={() => setBookingMode('homecare_visit')}
+                        onClick={() => handleSwitchBookingMode('homecare_visit')}
                         className={`py-2.5 text-xs font-bold uppercase tracking-wider cursor-pointer ${
                           bookingMode === 'homecare_visit'
                             ? 'bg-emerald-700 text-white'
@@ -556,31 +610,51 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   </div>
                 )}
 
-                {bookingMode === 'homecare_visit' && (
-                  <div className="space-y-3 p-3.5 bg-slate-50 border border-slate-300">
-                    <div className="flex items-start gap-2 p-2.5 bg-rose-50 border border-rose-300 text-[11px] text-rose-900 leading-relaxed">
-                      <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
-                      <span>
-                        <strong>Bukan Layanan IGD:</strong> Kondisi darurat (nyeri dada hebat, sesak berat, pingsan, perdarahan hebat) harus segera dibawa ke IGD terdekat atau hubungi <strong>119</strong>.
-                      </span>
-                    </div>
+                {bookingMode === 'homecare_visit' && (() => {
+                  const activeSvc = (selectedProvider.services || []).find(
+                    (s) => s.id === selectedServiceId
+                  );
+                  const svcFee = Number(activeSvc?.price) || 0;
+                  const visitFee = Number(selectedProvider.homecare_fee) || 0;
+                  const estimatedTotal = svcFee + visitFee;
 
-                    <div className="grid grid-cols-2 gap-2 text-xs bg-white p-2.5 border border-slate-200">
-                      <div>
-                        <span className="swiss-label block">Biaya Kunjungan Rumah</span>
-                        <span className="font-mono font-bold text-slate-900">
-                          {selectedProvider.homecare_fee > 0
-                            ? formatRupiah(selectedProvider.homecare_fee)
-                            : 'Sesuai kesepakatan / Rp 0'}
+                  return (
+                    <div className="space-y-3 p-3.5 bg-slate-50 border border-slate-300">
+                      <div className="flex items-start gap-2 p-2.5 bg-rose-50 border border-rose-300 text-[11px] text-rose-900 leading-relaxed">
+                        <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0 mt-0.5" />
+                        <span>
+                          <strong>Bukan Layanan IGD:</strong> Kondisi darurat (nyeri dada hebat, sesak berat, pingsan, perdarahan hebat) harus segera dibawa ke IGD terdekat atau hubungi <strong>119</strong>.
                         </span>
                       </div>
-                      <div>
-                        <span className="swiss-label block">Area Jangkauan</span>
-                        <span className="font-semibold text-slate-800">
-                          {selectedProvider.homecare_coverage || `${selectedProvider.district}, ${selectedProvider.city}`}
-                        </span>
+
+                      <div className="bg-white p-2.5 border border-slate-200 space-y-2 text-xs">
+                        <div className="grid grid-cols-3 gap-2">
+                          <div>
+                            <span className="swiss-label block">Tarif Layanan</span>
+                            <span className="font-mono font-bold text-slate-900 swiss-tabular">
+                              {activeSvc ? formatRupiah(svcFee) : '-'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="swiss-label block">Transport</span>
+                            <span className="font-mono font-bold text-slate-900 swiss-tabular">
+                              {visitFee > 0 ? formatRupiah(visitFee) : 'Rp 0'}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="swiss-label block text-emerald-700">Estimasi Total</span>
+                            <span className="font-mono font-extrabold text-emerald-800 swiss-tabular">
+                              {formatRupiah(estimatedTotal)}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="pt-1.5 border-t border-slate-100">
+                          <span className="swiss-label block">Area Jangkauan</span>
+                          <span className="font-semibold text-slate-800">
+                            {selectedProvider.homecare_coverage || `${selectedProvider.district}, ${selectedProvider.city}`}
+                          </span>
+                        </div>
                       </div>
-                    </div>
 
                     <div>
                       <label className="block swiss-label mb-1">Alamat Lengkap Kunjungan *</label>
@@ -656,7 +730,8 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                       </span>
                     </label>
                   </div>
-                )}
+                  );
+                })()}
 
                 <div>
                   <label className="block swiss-label mb-1">Keluhan Utama / Kebutuhan Layanan *</label>
