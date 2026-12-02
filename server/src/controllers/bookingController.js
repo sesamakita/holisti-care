@@ -1,3 +1,5 @@
+import { getJakartaDateString, generateNextQueueNumber } from '../utils/clinicHelpers.js';
+
 export async function createBooking(req, res) {
   try {
     const {
@@ -31,17 +33,20 @@ export async function createBooking(req, res) {
 
     const isHomecare = provider.provider_kind === 'nurse_homecare' || provider.provider_kind === 'midwife_homecare';
     const resolvedType = booking_type || (isHomecare ? 'homecare_visit' : 'clinic_appointment');
-    const targetDate = scheduled_date || new Date().toISOString().split('T')[0];
+    const targetDate = scheduled_date || getJakartaDateString();
 
     let queueNumber = null;
     if (resolvedType === 'clinic_appointment') {
-      const { count } = await req.db
-        .from('bookings')
-        .select('*', { count: 'exact', head: true })
-        .eq('provider_id', provider_id)
-        .eq('scheduled_date', targetDate);
-      queueNumber = `B-${String((count || 0) + 1).padStart(3, '0')}`;
+      queueNumber = await generateNextQueueNumber(req.db, provider_id, targetDate, 'B');
     }
+
+    // Tautkan otomatis ke record master pasien jika pasien sudah pernah terdaftar di provider ini
+    const { data: existingPatient } = await req.db
+      .from('patients')
+      .select('id')
+      .eq('provider_id', provider_id)
+      .eq('user_id', req.user.id)
+      .maybeSingle();
 
     const { data, error } = await req.db
       .from('bookings')
@@ -49,6 +54,7 @@ export async function createBooking(req, res) {
         provider_id,
         service_id: service_id || null,
         patient_user_id: req.user.id,
+        patient_id: existingPatient?.id || null,
         booking_type: resolvedType,
         queue_number: queueNumber,
         patient_name: (patient_name || req.profile?.full_name || 'Pasien').trim(),

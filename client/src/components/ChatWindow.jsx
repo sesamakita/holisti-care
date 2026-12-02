@@ -26,7 +26,7 @@ export default function ChatWindow({ messages, isLoading, activePatient, vitalSi
                 </span>
               </div>
               <span className="text-[11px] text-slate-600">
-                {activePatient.gender === 'P' ? 'Wanita' : 'Pria'}, {activePatient.age} th • Profesi: <strong className="text-slate-800">{activePatient.occupation || 'Umum'}</strong>
+                {activePatient.gender === 'P' ? 'Wanita' : activePatient.gender === 'L' ? 'Pria' : 'Pasien'}{activePatient.age ? `, ${activePatient.age} th` : ''} • Profesi: <strong className="text-slate-800">{activePatient.occupation || 'Umum'}</strong>
               </span>
             </div>
           </div>

@@ -1,3 +1,9 @@
+import {
+  getJakartaDateString,
+  getJakartaTimeString,
+  generateNextQueueNumber
+} from '../utils/clinicHelpers.js';
+
 /**
  * Helper memastikan provider milik user sudah ada (auto-create jika belum)
  */
@@ -206,37 +212,47 @@ export async function addWalkinBooking(req, res) {
       scheduled_date
     } = req.body || {};
 
-    if (!patient_name || !chief_complaint) {
+    let resolvedPatientId = patient_id || null;
+    let resolvedName = patient_name?.trim() || '';
+    let resolvedPhone = patient_phone?.trim() || null;
+
+    if (resolvedPatientId) {
+      const { data: patientRow } = await req.db
+        .from('patients')
+        .select('id, name, phone')
+        .eq('id', resolvedPatientId)
+        .eq('provider_id', provider.id)
+        .maybeSingle();
+
+      if (patientRow) {
+        resolvedName = resolvedName || patientRow.name;
+        resolvedPhone = resolvedPhone || patientRow.phone || null;
+      }
+    }
+
+    if (!resolvedName || !chief_complaint) {
       return res.status(400).json({
         success: false,
         message: 'Nama pasien dan keluhan utama wajib diisi untuk antrean walk-in.'
       });
     }
 
-    const today = scheduled_date || new Date().toISOString().split('T')[0];
-
-    const { count } = await req.db
-      .from('bookings')
-      .select('*', { count: 'exact', head: true })
-      .eq('provider_id', provider.id)
-      .eq('scheduled_date', today);
-
-    const nextSeq = (count || 0) + 1;
-    const queueNumber = `A-${String(nextSeq).padStart(3, '0')}`;
+    const today = scheduled_date || getJakartaDateString();
+    const queueNumber = await generateNextQueueNumber(req.db, provider.id, today, 'A');
 
     const { data, error } = await req.db
       .from('bookings')
       .insert({
         provider_id: provider.id,
         service_id: service_id || null,
-        patient_id: patient_id || null,
+        patient_id: resolvedPatientId,
         booking_type: 'clinic_walkin',
         queue_number: queueNumber,
-        patient_name: patient_name.trim(),
-        patient_phone: patient_phone?.trim() || null,
+        patient_name: resolvedName,
+        patient_phone: resolvedPhone,
         chief_complaint: chief_complaint.trim(),
         scheduled_date: today,
-        scheduled_time: new Date().toTimeString().slice(0, 5),
+        scheduled_time: getJakartaTimeString(),
         status: 'accepted'
       })
       .select('*, services(id, title, price, service_mode)')
@@ -307,7 +323,7 @@ export async function createInvoice(req, res) {
     }
 
     const totalAmount = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0);
-    const invNumber = `INV-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const invNumber = `INV-${getJakartaDateString().replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const { data, error } = await req.db
       .from('invoices')

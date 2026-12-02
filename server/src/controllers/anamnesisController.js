@@ -5,7 +5,8 @@ import {
   fetchHistoryFromSupabase, 
   fetchSessionDetailFromSupabase,
   upsertPatient,
-  fetchPatientDetail
+  fetchPatientDetail,
+  findExistingPatientForProvider
 } from '../services/supabaseService.js';
 
 // In-memory cache untuk performa tinggi selama sesi aktif
@@ -14,47 +15,100 @@ const sessions = new Map();
 const DEFAULT_GREETING = 'Halo, selamat datang di sesi anamnesis klinis. Apa keluhan utama yang dirasakan pasien hari ini?';
 
 /**
- * Memulai sesi wawancara klinis baru (dengan opsional data registrasi pasien & tanda vital)
+ * Memulai sesi wawancara klinis baru (dengan opsional data registrasi pasien, booking, & tanda vital)
  */
 export async function startSession(req, res) {
   try {
-    const { patientId, patientData, vitalSigns, bookingId } = req.body || {};
+    const { patientId, patientData, vitalSigns, bookingId, initialComplaint } = req.body || {};
     const sessionId = 'ses_' + uuidv4().substring(0, 8);
-    const dbOpts = { db: req.db, providerId: req.provider?.id || null };
+    const providerId = req.provider?.id || null;
+    const dbOpts = { db: req.db, providerId };
+
+    let booking = null;
+    if (bookingId) {
+      const { data: bData } = await req.db
+        .from('bookings')
+        .select('*')
+        .eq('id', bookingId)
+        .maybeSingle();
+      booking = bData || null;
+    }
 
     let activePatient = null;
 
-    // 1. Jika ada patientId, ambil profil pasien dari Supabase
+    // 1. Jika ada patientId langsung, ambil detail pasien
     if (patientId) {
       activePatient = await fetchPatientDetail(patientId, dbOpts);
-    } 
-    // 2. Jika ada patientData baru, simpan/daftarkan ke master data pasien
-    else if (patientData && patientData.name && patientData.name.trim() !== '') {
-      activePatient = await upsertPatient(patientData, dbOpts);
     }
 
-    // 3. Susun sapaan awal yang personal dan kontekstual
+    // 2. Jika belum ditemukan (misal dari booking), cari pasien terdaftar milik provider agar tidak duplikat
+    if (!activePatient && (booking || (patientData && patientData.name && patientData.name.trim() !== ''))) {
+      activePatient = await findExistingPatientForProvider({
+        db: req.db,
+        providerId,
+        patientId: booking?.patient_id || null,
+        userId: booking?.patient_user_id || null,
+        phone: patientData?.phone || booking?.patient_phone || null,
+        name: patientData?.name || booking?.patient_name || null
+      });
+    }
+
+    // 3. Jika benar-benar pasien baru, daftarkan ke master data pasien
+    if (!activePatient) {
+      const sourceName = patientData?.name || booking?.patient_name;
+      if (sourceName && sourceName.trim() !== '') {
+        activePatient = await upsertPatient({
+          ...(patientData || {}),
+          name: sourceName,
+          phone: patientData?.phone || booking?.patient_phone || null,
+          address: patientData?.address || booking?.patient_address || null,
+          user_id: booking?.patient_user_id || null
+        }, dbOpts);
+      }
+    }
+
+    // Tautkan booking ke sessionId & patient_id di Supabase
+    if (booking) {
+      await req.db
+        .from('bookings')
+        .update({
+          consultation_session_id: sessionId,
+          patient_id: activePatient?.id || booking.patient_id || null,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', booking.id);
+    }
+
+    const resolvedComplaint = (initialComplaint || booking?.chief_complaint || '').trim() || null;
+
+    // 4. Susun sapaan awal yang personal dan kontekstual
     let greeting = DEFAULT_GREETING;
     if (activePatient) {
-      const panggilan = activePatient.gender === 'P' ? 'Ibu' : 'Bpk';
+      const panggilan = activePatient.gender === 'P' ? 'Ibu' : activePatient.gender === 'L' ? 'Bpk' : 'Sdr/i';
       const umurStr = activePatient.age ? ` (${activePatient.age} th)` : '';
       const tensiStr = vitalSigns?.systolic && vitalSigns?.diastolic ? `, tensi tercatat ${vitalSigns.systolic}/${vitalSigns.diastolic} mmHg` : '';
-      const pekerjaanStr = activePatient.occupation ? ` (${activePatient.occupation})` : '';
+      const pekerjaanStr = activePatient.occupation && activePatient.occupation !== 'Umum' ? ` (${activePatient.occupation})` : '';
 
-      greeting = `Halo ${panggilan}. ${activePatient.name}${umurStr}. Pemeriksaan awal telah tercatat${tensiStr}${pekerjaanStr}. Apa keluhan utama yang Anda rasakan hari ini?`;
+      if (resolvedComplaint) {
+        greeting = `Halo ${panggilan}. ${activePatient.name}${umurStr}. Pemeriksaan awal telah tercatat${tensiStr}${pekerjaanStr}. Keluhan awal tercatat: "${resolvedComplaint}". Bisa diceritakan sejak kapan keluhan ini mulai dirasakan dan bagaimana sifat keluhannya?`;
+      } else {
+        greeting = `Halo ${panggilan}. ${activePatient.name}${umurStr}. Pemeriksaan awal telah tercatat${tensiStr}${pekerjaanStr}. Apa keluhan utama yang Anda rasakan hari ini?`;
+      }
+    } else if (resolvedComplaint) {
+      greeting = `Keluhan awal tercatat: "${resolvedComplaint}". Bisa diceritakan sejak kapan keluhan ini mulai dirasakan dan bagaimana sifat keluhannya?`;
     }
 
     const sessionData = {
       sessionId,
-      providerId: req.provider?.id || null,
-      bookingId: bookingId || null,
+      providerId,
+      bookingId: booking?.id || bookingId || null,
       patientId: activePatient?.id || null,
       patientInfo: activePatient || null,
       vitalSigns: vitalSigns || null,
       createdAt: new Date().toISOString(),
       turn: 1,
       isConcluded: false,
-      chiefComplaint: null,
+      chiefComplaint: resolvedComplaint,
       history: [
         {
           role: 'assistant',
@@ -104,12 +158,14 @@ export async function handleMessage(req, res) {
 
     let session = sessions.get(sessionId);
 
-    // Jika sesi hilang dari memori (misal server direstart), coba pulihkan dari Supabase
+    // Jika sesi hilang dari memori (misal server direstart / serverless cold start), pulihkan dari Supabase pakai req.db
     if (!session) {
-      const restored = await fetchSessionDetailFromSupabase(sessionId);
+      const restored = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
       if (restored) {
         session = {
           sessionId: restored.id,
+          providerId: restored.provider_id || req.provider?.id || null,
+          bookingId: restored.booking_id || null,
           patientId: restored.patient_id || null,
           patientInfo: restored.patients || null,
           vitalSigns: restored.vital_signs || null,
@@ -204,13 +260,18 @@ export async function concludeSession(req, res) {
 
     let session = sessions.get(sessionId);
     if (!session) {
-      const restored = await fetchSessionDetailFromSupabase(sessionId);
+      const restored = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
       if (restored) {
         session = {
           sessionId: restored.id,
+          providerId: restored.provider_id || req.provider?.id || null,
+          bookingId: restored.booking_id || null,
           patientId: restored.patient_id || null,
           patientInfo: restored.patients || null,
           vitalSigns: restored.vital_signs || null,
+          turn: restored.turn || 1,
+          urgencyLevel: restored.urgency_level || 'routine',
+          chiefComplaint: restored.chief_complaint || null,
           history: restored.history || [],
           liveAnalysis: {
             identifiedSymptoms: restored.identified_symptoms || [],

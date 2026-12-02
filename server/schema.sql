@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS public.patients (
     no_rm TEXT UNIQUE NOT NULL, -- Contoh: RM-2026-0001
     name TEXT NOT NULL,
     gender TEXT CHECK (gender IN ('L', 'P')),
-    age INTEGER NOT NULL,
+    age INTEGER,
     occupation TEXT,
     phone TEXT,
     address TEXT,
@@ -87,6 +87,7 @@ CREATE TABLE IF NOT EXISTS public.patients (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+ALTER TABLE public.patients ALTER COLUMN age DROP NOT NULL;
 ALTER TABLE public.patients ADD COLUMN IF NOT EXISTS provider_id UUID REFERENCES public.providers(id) ON DELETE SET NULL;
 ALTER TABLE public.patients ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL;
 ALTER TABLE public.patients ADD COLUMN IF NOT EXISTS phone TEXT;
@@ -262,15 +263,15 @@ CREATE POLICY "Provider owners can manage services" ON public.services
     )
   );
 
--- Patients: Terisolasi ke pemilik provider terkait
+-- Patients: Terisolasi ketat ke pemilik provider terkait (dan user pasien sendiri untuk baca)
 DROP POLICY IF EXISTS "Provider owners can manage their patients" ON public.patients;
 CREATE POLICY "Provider owners can manage their patients" ON public.patients
   FOR ALL USING (
-    provider_id IS NULL OR EXISTS (
+    EXISTS (
       SELECT 1 FROM public.providers p WHERE p.id = patients.provider_id AND p.owner_id = auth.uid()
     ) OR user_id = auth.uid()
   ) WITH CHECK (
-    provider_id IS NULL OR EXISTS (
+    EXISTS (
       SELECT 1 FROM public.providers p WHERE p.id = patients.provider_id AND p.owner_id = auth.uid()
     )
   );
@@ -300,15 +301,15 @@ CREATE POLICY "Providers and patients can update bookings" ON public.bookings
     )
   );
 
--- Consultation Sessions: Terisolasi ke pemilik provider
+-- Consultation Sessions: Terisolasi ketat ke pemilik provider
 DROP POLICY IF EXISTS "Provider owners can manage consultation sessions" ON public.consultation_sessions;
 CREATE POLICY "Provider owners can manage consultation sessions" ON public.consultation_sessions
   FOR ALL USING (
-    provider_id IS NULL OR EXISTS (
+    EXISTS (
       SELECT 1 FROM public.providers p WHERE p.id = consultation_sessions.provider_id AND p.owner_id = auth.uid()
     )
   ) WITH CHECK (
-    provider_id IS NULL OR EXISTS (
+    EXISTS (
       SELECT 1 FROM public.providers p WHERE p.id = consultation_sessions.provider_id AND p.owner_id = auth.uid()
     )
   );

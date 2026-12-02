@@ -56,3 +56,26 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+@media print {
+  body.printing-receipt * {
+    visibility: hidden !important;
+  }
+  body.printing-receipt #holisticare-print-receipt,
+  body.printing-receipt #holisticare-print-receipt * {
+    visibility: visible !important;
+  }
+  body.printing-receipt #holisticare-print-receipt {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+  body.printing-receipt .no-print-in-receipt {
+    display: none !important;
+  }
+}

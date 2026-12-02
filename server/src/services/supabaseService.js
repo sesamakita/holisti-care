@@ -82,26 +82,88 @@ export async function fetchPatientDetail(patientId, { db = supabase } = {}) {
   }
 }
 
+/**
+ * Mencari pasien terdaftar milik provider berdasarkan id, user_id, no HP, atau nama persis
+ */
+export async function findExistingPatientForProvider({ db = supabase, providerId = null, patientId = null, userId = null, phone = null, name = null } = {}) {
+  try {
+    if (patientId) {
+      const { data } = await db.from('patients').select('*').eq('id', patientId).maybeSingle();
+      if (data) return data;
+    }
+
+    if (!providerId) return null;
+
+    if (userId) {
+      const { data } = await db
+        .from('patients')
+        .select('*')
+        .eq('provider_id', providerId)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (data) return data;
+    }
+
+    if (phone && phone.trim() !== '') {
+      const { data } = await db
+        .from('patients')
+        .select('*')
+        .eq('provider_id', providerId)
+        .eq('phone', phone.trim())
+        .limit(1)
+        .maybeSingle();
+      if (data) return data;
+    }
+
+    if (name && name.trim() !== '') {
+      const { data } = await db
+        .from('patients')
+        .select('*')
+        .eq('provider_id', providerId)
+        .ilike('name', name.trim())
+        .limit(1)
+        .maybeSingle();
+      if (data) return data;
+    }
+
+    return null;
+  } catch (err) {
+    console.warn('Error findExistingPatientForProvider:', err.message);
+    return null;
+  }
+}
+
 export async function upsertPatient(patientData, { db = supabase, providerId = null } = {}) {
   try {
     let noRm = patientData.no_rm;
-    if (!noRm) {
+    if (!noRm && !patientData.id) {
       const year = new Date().getFullYear();
       const randomSuffix = Math.floor(1000 + Math.random() * 9000);
       noRm = `RM-${year}-${randomSuffix}`;
     }
 
+    const parsedAge = patientData.age !== undefined && patientData.age !== null && patientData.age !== ''
+      ? parseInt(patientData.age, 10)
+      : null;
+
     const payload = {
       name: patientData.name?.trim(),
-      gender: patientData.gender || 'L',
-      age: parseInt(patientData.age, 10) || 30,
+      gender: patientData.gender === 'L' || patientData.gender === 'P' ? patientData.gender : null,
+      age: Number.isFinite(parsedAge) ? parsedAge : null,
       occupation: patientData.occupation?.trim() || 'Umum',
       phone: patientData.phone?.trim() || null,
       address: patientData.address?.trim() || null,
       allergies: patientData.allergies?.trim() || 'Tidak ada riwayat alergi',
-      chronic_conditions: patientData.chronic_conditions?.trim() || 'Tidak ada',
-      no_rm: noRm
+      chronic_conditions: patientData.chronic_conditions?.trim() || 'Tidak ada'
     };
+
+    if (noRm) {
+      payload.no_rm = noRm;
+    }
+
+    if (patientData.user_id) {
+      payload.user_id = patientData.user_id;
+    }
 
     if (providerId || patientData.provider_id) {
       payload.provider_id = providerId || patientData.provider_id;

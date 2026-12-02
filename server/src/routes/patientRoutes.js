@@ -1,14 +1,14 @@
 import { Router } from 'express';
-import { optionalAuth } from '../middleware/authMiddleware.js';
-import { 
-  getPatients, 
-  getPatient, 
-  savePatient, 
-  deletePatient 
+import { requireAuth, requireRole } from '../middleware/authMiddleware.js';
+import {
+  getPatients,
+  getPatient,
+  savePatient,
+  deletePatient
 } from '../controllers/patientController.js';
 
 const router = Router();
-router.use(optionalAuth);
+router.use(requireAuth, requireRole('clinic', 'homecare'));
 
 router.get('/', getPatients);
 router.get('/:id', getPatient);

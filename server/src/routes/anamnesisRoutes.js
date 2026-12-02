@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { optionalAuth } from '../middleware/authMiddleware.js';
+import { requireAuth, requireRole } from '../middleware/authMiddleware.js';
 import {
   startSession,
   handleMessage,
@@ -9,7 +9,7 @@ import {
 } from '../controllers/anamnesisController.js';
 
 const router = Router();
-router.use(optionalAuth);
+router.use(requireAuth, requireRole('clinic', 'homecare'));
 
 router.post('/start', startSession);
 router.post('/message', handleMessage);

@@ -1,21 +1,32 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  X, Users, UserPlus, Search, Stethoscope, FileText, 
-  Trash2, RefreshCw, Calendar, Clock, ChevronRight, ShieldAlert,
-  AlertCircle, ArrowRight, UserCheck
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  X, Users, UserPlus, Search, Stethoscope, FileText,
+  Trash2, RefreshCw, Clock, Pencil, Phone, MapPin
 } from 'lucide-react';
-import { 
-  apiGetPatients, 
-  apiGetPatientDetail, 
-  apiSavePatient, 
-  apiDeletePatient 
+import {
+  apiGetPatients,
+  apiGetPatientDetail,
+  apiSavePatient,
+  apiDeletePatient
 } from '../services/api';
 
-export default function PatientsManagementModal({ 
-  isOpen, 
-  onClose, 
+const EMPTY_FORM = {
+  id: null,
+  name: '',
+  gender: 'L',
+  age: '',
+  occupation: '',
+  phone: '',
+  address: '',
+  allergies: '',
+  chronic_conditions: ''
+};
+
+export default function PatientsManagementModal({
+  isOpen,
+  onClose,
   onStartConsultationForPatient,
-  onOpenSoapReport 
+  onOpenSoapReport
 }) {
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -23,40 +34,12 @@ export default function PatientsManagementModal({
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
 
-  // Form Tambah Pasien Baru
+  // Form Tambah / Edit Pasien
   const [showAddForm, setShowAddForm] = useState(false);
-  const [formData, setFormData] = useState({
-    name: '',
-    gender: 'L',
-    age: '',
-    occupation: '',
-    allergies: '',
-    chronic_conditions: ''
-  });
+  const [formData, setFormData] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (isOpen) {
-      loadPatients();
-    }
-  }, [isOpen]);
-
-  const loadPatients = async () => {
-    try {
-      setLoading(true);
-      const data = await apiGetPatients();
-      setPatients(data);
-      if (data.length > 0 && !selectedPatient) {
-        loadPatientDetail(data[0].id);
-      }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadPatientDetail = async (patientId) => {
+  const loadPatientDetail = useCallback(async (patientId) => {
     try {
       setLoadingDetail(true);
       const detail = await apiGetPatientDetail(patientId);
@@ -66,35 +49,75 @@ export default function PatientsManagementModal({
     } finally {
       setLoadingDetail(false);
     }
+  }, []);
+
+  const loadPatients = useCallback(async () => {
+    try {
+      setLoading(true);
+      const data = await apiGetPatients();
+      setPatients(data);
+      if (data.length > 0) {
+        loadPatientDetail(data[0].id);
+      } else {
+        setSelectedPatient(null);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  }, [loadPatientDetail]);
+
+  useEffect(() => {
+    if (isOpen) {
+      loadPatients();
+    }
+  }, [isOpen, loadPatients]);
+
+  const openNewForm = () => {
+    setFormData(EMPTY_FORM);
+    setShowAddForm(true);
+  };
+
+  const openEditForm = (patient) => {
+    setFormData({
+      id: patient.id,
+      no_rm: patient.no_rm,
+      name: patient.name || '',
+      gender: patient.gender || 'L',
+      age: patient.age ? String(patient.age) : '',
+      occupation: patient.occupation || '',
+      phone: patient.phone || '',
+      address: patient.address || '',
+      allergies: patient.allergies || '',
+      chronic_conditions: patient.chronic_conditions || ''
+    });
+    setShowAddForm(true);
   };
 
   const handleSavePatient = async (e) => {
     e.preventDefault();
-    if (!formData.name.trim() || !formData.age) {
-      alert('Nama dan usia pasien wajib diisi.');
+    if (!formData.name.trim()) {
+      alert('Nama pasien wajib diisi.');
       return;
     }
 
     try {
       setSaving(true);
       const saved = await apiSavePatient({
+        ...(formData.id ? { id: formData.id, no_rm: formData.no_rm } : {}),
         name: formData.name.trim(),
         gender: formData.gender,
-        age: parseInt(formData.age, 10),
+        age: formData.age ? parseInt(formData.age, 10) : null,
         occupation: formData.occupation.trim() || 'Umum',
+        phone: formData.phone.trim() || null,
+        address: formData.address.trim() || null,
         allergies: formData.allergies.trim() || 'Tidak ada riwayat alergi',
         chronic_conditions: formData.chronic_conditions.trim() || 'Tidak ada riwayat penyakit kronis'
       });
 
       setShowAddForm(false);
-      setFormData({
-        name: '',
-        gender: 'L',
-        age: '',
-        occupation: '',
-        allergies: '',
-        chronic_conditions: ''
-      });
+      setFormData(EMPTY_FORM);
       await loadPatients();
       if (saved) {
         loadPatientDetail(saved.id);
@@ -154,7 +177,7 @@ export default function PatientsManagementModal({
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setShowAddForm(true)}
+              onClick={openNewForm}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-none shadow-2xs transition-colors cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
@@ -170,14 +193,16 @@ export default function PatientsManagementModal({
           </div>
         </div>
 
-        {/* Form Tambah Pasien Baru (Modal Inline) */}
+        {/* Form Tambah / Edit Pasien (Modal Inline) */}
         {showAddForm && (
           <div className="p-4 bg-indigo-50/60 border-b border-indigo-100 text-xs shrink-0 animate-in slide-in-from-top-2">
             <div className="flex items-center justify-between mb-3">
-              <span className="font-bold text-indigo-900 text-sm">Pendaftaran Pasien Baru</span>
+              <span className="font-bold text-indigo-900 text-sm">
+                {formData.id ? `Edit Data Pasien (${formData.no_rm})` : 'Pendaftaran Pasien Baru'}
+              </span>
               <button
                 onClick={() => setShowAddForm(false)}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -197,11 +222,10 @@ export default function PatientsManagementModal({
               </div>
 
               <div>
-                <label className="font-semibold text-slate-700 block mb-1">Usia & Gender *</label>
+                <label className="font-semibold text-slate-700 block mb-1">Usia & Gender</label>
                 <div className="flex gap-2">
                   <input
                     type="number"
-                    required
                     min="1"
                     placeholder="Usia"
                     value={formData.age}
@@ -220,12 +244,34 @@ export default function PatientsManagementModal({
               </div>
 
               <div>
+                <label className="font-semibold text-slate-700 block mb-1">No. HP / WhatsApp</label>
+                <input
+                  type="text"
+                  placeholder="0812xxxx"
+                  value={formData.phone}
+                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div>
                 <label className="font-semibold text-slate-700 block mb-1">Pekerjaan / Aktivitas</label>
                 <input
                   type="text"
                   placeholder="Supir, Staff IT, Buruh, IRT"
                   value={formData.occupation}
                   onChange={(e) => setFormData({ ...formData, occupation: e.target.value })}
+                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="font-semibold text-slate-700 block mb-1">Alamat Domisili</label>
+                <input
+                  type="text"
+                  placeholder="Alamat lengkap pasien"
+                  value={formData.address}
+                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                   className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
@@ -256,16 +302,16 @@ export default function PatientsManagementModal({
                 <button
                   type="button"
                   onClick={() => setShowAddForm(false)}
-                  className="px-3 py-1.5 rounded-none bg-slate-200 text-slate-700 hover:bg-slate-300 font-semibold"
+                  className="px-3 py-1.5 rounded-none bg-slate-200 text-slate-700 hover:bg-slate-300 font-semibold cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-4 py-1.5 rounded-none bg-indigo-600 text-white hover:bg-indigo-700 font-bold shadow-xs"
+                  className="px-4 py-1.5 rounded-none bg-indigo-600 text-white hover:bg-indigo-700 font-bold shadow-xs cursor-pointer"
                 >
-                  {saving ? 'Menyimpan...' : 'Simpan Data Pasien'}
+                  {saving ? 'Menyimpan...' : formData.id ? 'Simpan Perubahan' : 'Simpan Data Pasien'}
                 </button>
               </div>
             </form>
@@ -324,7 +370,7 @@ export default function PatientsManagementModal({
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 truncate">
-                        {p.gender === 'P' ? 'Wanita' : 'Pria'}, {p.age} th • Profesi: <strong>{p.occupation || 'Umum'}</strong>
+                        {p.gender === 'P' ? 'Wanita' : p.gender === 'L' ? 'Pria' : 'Pasien'}, {p.age ? `${p.age} th` : 'Usia -'} • Profesi: <strong>{p.occupation || 'Umum'}</strong>
                       </p>
                     </div>
 
@@ -350,7 +396,7 @@ export default function PatientsManagementModal({
               <div className="space-y-4">
                 
                 {/* Header Profil Pasien */}
-                <div className="p-4 rounded-none bg-indigo-50/50 border border-indigo-100 flex items-start justify-between">
+                <div className="p-4 rounded-none bg-indigo-50/50 border border-indigo-100 flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2.5">
                       <h3 className="text-base font-bold text-slate-900">{selectedPatient.name}</h3>
@@ -359,11 +405,36 @@ export default function PatientsManagementModal({
                       </span>
                     </div>
                     <p className="text-xs text-slate-600 mt-1">
-                      {selectedPatient.gender === 'P' ? 'Perempuan' : 'Laki-laki'}, {selectedPatient.age} Tahun • Profesi: <strong className="text-slate-800">{selectedPatient.occupation || 'Umum'}</strong>
+                      {selectedPatient.gender === 'P' ? 'Perempuan' : selectedPatient.gender === 'L' ? 'Laki-laki' : 'Pasien'}, {selectedPatient.age ? `${selectedPatient.age} Tahun` : 'Usia belum diisi'} • Profesi: <strong className="text-slate-800">{selectedPatient.occupation || 'Umum'}</strong>
                     </p>
+                    {(selectedPatient.phone || selectedPatient.address) && (
+                      <div className="flex flex-wrap items-center gap-3 mt-1.5 text-[11px] text-slate-600">
+                        {selectedPatient.phone && (
+                          <span className="inline-flex items-center gap-1 font-mono">
+                            <Phone className="w-3 h-3 text-slate-400" />
+                            {selectedPatient.phone}
+                          </span>
+                        )}
+                        {selectedPatient.address && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-slate-400" />
+                            {selectedPatient.address}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => openEditForm(selectedPatient)}
+                      className="px-2.5 py-1.5 rounded-none bg-white border border-slate-300 hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                      title="Edit data pasien"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+
                     <button
                       onClick={() => onStartConsultationForPatient(selectedPatient)}
                       className="px-3 py-1.5 rounded-none bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer"

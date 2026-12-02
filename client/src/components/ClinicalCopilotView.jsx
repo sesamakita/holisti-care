@@ -66,6 +66,7 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
   const [isSoapOpen, setIsSoapOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isTriageOpen, setIsTriageOpen] = useState(false);
+  const [preselectedPatientForTriage, setPreselectedPatientForTriage] = useState(null);
   const [isPatientsOpen, setIsPatientsOpen] = useState(false);
   const [soapReport, setSoapReport] = useState(null);
 
@@ -112,14 +113,13 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
       initNewSession({
         bookingId: pendingBooking.id,
         patientId: pendingBooking.patient_id || undefined,
+        initialComplaint: pendingBooking.chief_complaint || undefined,
         patientData: pendingBooking.patient_id
           ? undefined
           : {
               name: pendingBooking.patient_name,
               phone: pendingBooking.patient_phone,
-              address: pendingBooking.patient_address,
-              gender: 'L',
-              age: 30
+              address: pendingBooking.patient_address
             }
       });
       if (onClearPendingBooking) onClearPendingBooking();
@@ -219,8 +219,9 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
     setIsSoapOpen(true);
   };
 
-  const handleStartConsultationForPatient = () => {
+  const handleStartConsultationForPatient = (patient) => {
     setIsPatientsOpen(false);
+    setPreselectedPatientForTriage(patient || null);
     setIsTriageOpen(true);
   };
 
@@ -428,8 +429,15 @@ export default function ClinicalCopilotView({ pendingBooking, onClearPendingBook
       />
       <TriageModal
         isOpen={isTriageOpen}
-        onClose={() => setIsTriageOpen(false)}
-        onStartWithTriage={initNewSession}
+        onClose={() => {
+          setIsTriageOpen(false);
+          setPreselectedPatientForTriage(null);
+        }}
+        onStartWithTriage={(data) => {
+          setPreselectedPatientForTriage(null);
+          initNewSession(data);
+        }}
+        preselectedPatient={preselectedPatientForTriage}
       />
       <PatientsManagementModal
         isOpen={isPatientsOpen}

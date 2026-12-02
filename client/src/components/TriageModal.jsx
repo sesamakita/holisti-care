@@ -1,11 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { 
-  X, UserPlus, Users, HeartPulse, Stethoscope, Search, 
-  Check, AlertCircle, ArrowRight, Activity, ShieldCheck, Thermometer
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  X, UserPlus, Users, HeartPulse, Search,
+  Check, ArrowRight, Activity, ShieldCheck
 } from 'lucide-react';
-import { apiGetPatients, apiSavePatient } from '../services/api';
+import { apiGetPatients } from '../services/api';
 
-export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
+export default function TriageModal({ isOpen, onClose, onStartWithTriage, preselectedPatient = null }) {
   const [activeTab, setActiveTab] = useState('existing'); // 'existing' | 'new'
   const [patients, setPatients] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -26,13 +26,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
   const [heartRate, setHeartRate] = useState('');
   const [temperature, setTemperature] = useState('');
 
-  useEffect(() => {
-    if (isOpen) {
-      loadPatients();
-    }
-  }, [isOpen]);
-
-  const loadPatients = async () => {
+  const loadPatients = useCallback(async () => {
     try {
       setLoadingPatients(true);
       const list = await apiGetPatients();
@@ -42,7 +36,17 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
     } finally {
       setLoadingPatients(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      loadPatients();
+      if (preselectedPatient) {
+        setActiveTab('existing');
+        setSelectedPatient(preselectedPatient);
+      }
+    }
+  }, [isOpen, preselectedPatient, loadPatients]);
 
   if (!isOpen) return null;
 
@@ -197,7 +201,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage }) {
                             </span>
                           </div>
                           <span className="text-[11px] text-slate-500">
-                            {p.gender === 'P' ? 'Wanita' : 'Pria'}, {p.age} th • Profesi: <strong>{p.occupation || 'Umum'}</strong>
+                            {p.gender === 'P' ? 'Wanita' : p.gender === 'L' ? 'Pria' : 'Pasien'}{p.age ? `, ${p.age} th` : ''} • Profesi: <strong>{p.occupation || 'Umum'}</strong>
                           </span>
                         </div>
                         {isSelected && <Check className="w-4 h-4 text-blue-600" />}

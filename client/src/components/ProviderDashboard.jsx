@@ -13,7 +13,10 @@ import {
   ShieldCheck,
   X,
   RefreshCw,
-  Printer
+  Printer,
+  Pencil,
+  UserPlus,
+  Search
 } from 'lucide-react';
 import {
   apiGetMyProvider,
@@ -25,7 +28,10 @@ import {
   apiUpdateBookingStatus,
   apiGetProviderInvoices,
   apiCreateInvoice,
-  apiMarkInvoicePaid
+  apiMarkInvoicePaid,
+  apiGetPatients,
+  apiSavePatient,
+  apiDeletePatient
 } from '../services/api';
 import {
   PROVIDER_KINDS,
@@ -35,34 +41,57 @@ import {
 } from '../utils/holisticareHelpers';
 import RegionSelector from './RegionSelector';
 
+const EMPTY_PATIENT_FORM = {
+  id: null,
+  no_rm: '',
+  name: '',
+  gender: 'L',
+  age: '',
+  phone: '',
+  address: '',
+  occupation: '',
+  allergies: '',
+  chronic_conditions: ''
+};
+
 export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
   const [subTab, setSubTab] = useState('bookings');
   const [provider, setProvider] = useState(null);
   const [services, setServices] = useState([]);
   const [bookings, setBookings] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
 
   // Walk-in Modal
   const [isWalkinOpen, setIsWalkinOpen] = useState(false);
+  const [walkinPatientId, setWalkinPatientId] = useState('');
   const [walkinName, setWalkinName] = useState('');
   const [walkinPhone, setWalkinPhone] = useState('');
   const [walkinComplaint, setWalkinComplaint] = useState('');
   const [walkinServiceId, setWalkinServiceId] = useState('');
 
-  // Service Form
+  // Patients Tab State
+  const [patientSearch, setPatientSearch] = useState('');
+  const [patientModalOpen, setPatientModalOpen] = useState(false);
+  const [patientForm, setPatientForm] = useState(EMPTY_PATIENT_FORM);
+  const [savingPatient, setSavingPatient] = useState(false);
+
+  // Service Form (Add / Edit)
+  const [editingServiceId, setEditingServiceId] = useState(null);
   const [svcTitle, setSvcTitle] = useState('');
   const [svcPrice, setSvcPrice] = useState('');
   const [svcDuration, setSvcDuration] = useState('30');
   const [svcDesc, setSvcDesc] = useState('');
 
-  // Invoice Modal
+  // Multi-Item Invoice Modal & Payment Picker & Print Preview
   const [invoiceBooking, setInvoiceBooking] = useState(null);
-  const [invItemTitle, setInvItemTitle] = useState('');
-  const [invItemPrice, setInvItemPrice] = useState('');
+  const [invItems, setInvItems] = useState([{ title: '', price: '', qty: 1 }]);
   const [invMethod, setInvMethod] = useState('cash');
   const [invPaidNow, setInvPaidNow] = useState(true);
+  const [payMethodMap, setPayMethodMap] = useState({});
+  const [printingInvoice, setPrintingInvoice] = useState(null);
 
   // Profile Form
   const [profileForm, setProfileForm] = useState(null);
@@ -77,17 +106,19 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [provRes, bookList, invList] = await Promise.all([
+      const [provRes, bookList, invList, patList] = await Promise.all([
         apiGetMyProvider(),
         apiGetProviderBookings({ status: statusFilter }),
-        apiGetProviderInvoices()
+        apiGetProviderInvoices(),
+        apiGetPatients().catch(() => [])
       ]);
       setProvider(provRes.provider);
       setServices(provRes.services || []);
       setProfileForm(provRes.provider);
       setBookings(bookList);
       setInvoices(invList);
-      if (provRes.services?.[0]) {
+      setPatients(patList || []);
+      if (provRes.services?.[0] && !walkinServiceId) {
         setWalkinServiceId(provRes.services[0].id);
       }
     } catch (err) {
@@ -95,11 +126,20 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter]);
+  }, [statusFilter, walkinServiceId]);
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (printingInvoice) {
+      document.body.classList.add('printing-receipt');
+    } else {
+      document.body.classList.remove('printing-receipt');
+    }
+    return () => document.body.classList.remove('printing-receipt');
+  }, [printingInvoice]);
 
   const roleIsHomecare = auth?.profile?.role === 'homecare' || isHomecareKind(provider?.provider_kind);
 
@@ -113,16 +153,41 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
     }
   };
 
+  const openWalkinForPatient = (patient = null) => {
+    if (patient) {
+      setWalkinPatientId(patient.id);
+      setWalkinName(patient.name || '');
+      setWalkinPhone(patient.phone || '');
+    } else {
+      setWalkinPatientId('');
+      setWalkinName('');
+      setWalkinPhone('');
+    }
+    setWalkinComplaint('');
+    setIsWalkinOpen(true);
+  };
+
+  const handleWalkinPatientSelect = (pid) => {
+    setWalkinPatientId(pid);
+    const found = patients.find((p) => p.id === pid);
+    if (found) {
+      setWalkinName(found.name || '');
+      setWalkinPhone(found.phone || '');
+    }
+  };
+
   const handleAddWalkin = async (e) => {
     e.preventDefault();
     try {
       await apiAddWalkinBooking({
+        patient_id: walkinPatientId || null,
         patient_name: walkinName,
         patient_phone: walkinPhone,
         chief_complaint: walkinComplaint,
         service_id: walkinServiceId || null
       });
       setIsWalkinOpen(false);
+      setWalkinPatientId('');
       setWalkinName('');
       setWalkinPhone('');
       setWalkinComplaint('');
@@ -133,24 +198,100 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
     }
   };
 
-  const handleAddService = async (e) => {
+  const openPatientForm = (patient = null) => {
+    if (patient) {
+      setPatientForm({
+        id: patient.id,
+        no_rm: patient.no_rm || '',
+        name: patient.name || '',
+        gender: patient.gender || 'L',
+        age: patient.age ? String(patient.age) : '',
+        phone: patient.phone || '',
+        address: patient.address || '',
+        occupation: patient.occupation || '',
+        allergies: patient.allergies || '',
+        chronic_conditions: patient.chronic_conditions || ''
+      });
+    } else {
+      setPatientForm(EMPTY_PATIENT_FORM);
+    }
+    setPatientModalOpen(true);
+  };
+
+  const handleSavePatientForm = async (e) => {
+    e.preventDefault();
+    setSavingPatient(true);
+    try {
+      await apiSavePatient({
+        ...(patientForm.id ? { id: patientForm.id, no_rm: patientForm.no_rm } : {}),
+        name: patientForm.name.trim(),
+        gender: patientForm.gender,
+        age: patientForm.age ? parseInt(patientForm.age, 10) : null,
+        phone: patientForm.phone.trim() || null,
+        address: patientForm.address.trim() || null,
+        occupation: patientForm.occupation.trim() || 'Umum',
+        allergies: patientForm.allergies.trim() || 'Tidak ada riwayat alergi',
+        chronic_conditions: patientForm.chronic_conditions.trim() || 'Tidak ada'
+      });
+      setPatientModalOpen(false);
+      setPatientForm(EMPTY_PATIENT_FORM);
+      showToast('Data pasien berhasil disimpan.');
+      loadAll();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSavingPatient(false);
+    }
+  };
+
+  const handleDeletePatient = async (patient) => {
+    if (!window.confirm(`Hapus pasien "${patient.name}" (${patient.no_rm})?`)) return;
+    try {
+      await apiDeletePatient(patient.id);
+      showToast('Data pasien dihapus.');
+      loadAll();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleSaveService = async (e) => {
     e.preventDefault();
     try {
       await apiUpsertService({
+        ...(editingServiceId ? { id: editingServiceId } : {}),
         title: svcTitle,
         price: Number(svcPrice) || 0,
         duration_minutes: Number(svcDuration) || 30,
         description: svcDesc,
         service_mode: roleIsHomecare ? 'homecare' : 'clinic'
       });
+      setEditingServiceId(null);
       setSvcTitle('');
       setSvcPrice('');
+      setSvcDuration('30');
       setSvcDesc('');
-      showToast('Layanan berhasil ditambahkan.');
+      showToast(editingServiceId ? 'Layanan berhasil diperbarui.' : 'Layanan berhasil ditambahkan.');
       loadAll();
     } catch (err) {
       alert(err.message);
     }
+  };
+
+  const handleStartEditService = (svc) => {
+    setEditingServiceId(svc.id);
+    setSvcTitle(svc.title || '');
+    setSvcPrice(String(svc.price ?? 0));
+    setSvcDuration(String(svc.duration_minutes ?? 30));
+    setSvcDesc(svc.description || '');
+  };
+
+  const handleCancelEditService = () => {
+    setEditingServiceId(null);
+    setSvcTitle('');
+    setSvcPrice('');
+    setSvcDuration('30');
+    setSvcDesc('');
   };
 
   const handleDeleteService = async (id) => {
@@ -165,20 +306,50 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
 
   const openInvoiceModal = (booking) => {
     setInvoiceBooking(booking);
-    setInvItemTitle(booking.services?.title || 'Konsultasi & Tindakan Medis');
-    setInvItemPrice(String(booking.services?.price || 100000));
+    setInvItems([
+      {
+        title: booking.services?.title || 'Konsultasi & Tindakan Medis',
+        price: String(booking.services?.price || 100000),
+        qty: 1
+      }
+    ]);
     setInvMethod('cash');
     setInvPaidNow(true);
   };
 
+  const handleInvItemChange = (index, field, value) => {
+    setInvItems((prev) =>
+      prev.map((item, i) => (i === index ? { ...item, [field]: value } : item))
+    );
+  };
+
+  const handleAddServiceToInv = (serviceId) => {
+    const svc = services.find((s) => s.id === serviceId);
+    if (!svc) return;
+    setInvItems((prev) => [...prev, { title: svc.title, price: String(svc.price), qty: 1 }]);
+  };
+
   const handleCreateInvoice = async (e) => {
     e.preventDefault();
+    const validItems = invItems
+      .filter((it) => it.title && it.title.trim() !== '')
+      .map((it) => ({
+        title: it.title.trim(),
+        price: Number(it.price) || 0,
+        qty: Math.max(1, parseInt(it.qty, 10) || 1)
+      }));
+
+    if (validItems.length === 0) {
+      alert('Minimal harus ada 1 item tagihan.');
+      return;
+    }
+
     try {
       await apiCreateInvoice({
         booking_id: invoiceBooking.id,
         patient_user_id: invoiceBooking.patient_user_id,
         patient_name: invoiceBooking.patient_name,
-        items: [{ title: invItemTitle, price: Number(invItemPrice) || 0, qty: 1 }],
+        items: validItems,
         payment_method: invMethod,
         payment_status: invPaidNow ? 'paid' : 'unpaid'
       });
@@ -191,9 +362,10 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
   };
 
   const handleMarkPaid = async (invId) => {
+    const method = payMethodMap[invId] || 'cash';
     try {
-      await apiMarkInvoicePaid(invId, 'cash');
-      showToast('Invoice ditandai Lunas.');
+      await apiMarkInvoicePaid(invId, method);
+      showToast(`Invoice ditandai Lunas (${method.toUpperCase()}).`);
       loadAll();
     } catch (err) {
       alert(err.message);
@@ -228,6 +400,21 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
     .filter((i) => i.payment_status === 'paid')
     .reduce((acc, i) => acc + (Number(i.total_amount) || 0), 0);
 
+  const invTotalDraft = invItems.reduce(
+    (sum, it) => sum + (Number(it.price) || 0) * Math.max(1, parseInt(it.qty, 10) || 1),
+    0
+  );
+
+  const filteredPatients = patients.filter((p) => {
+    const q = patientSearch.toLowerCase();
+    return (
+      (p.name || '').toLowerCase().includes(q) ||
+      (p.no_rm || '').toLowerCase().includes(q) ||
+      (p.phone || '').toLowerCase().includes(q) ||
+      (p.occupation || '').toLowerCase().includes(q)
+    );
+  });
+
   return (
     <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5 pb-24 md:pb-12 min-w-0">
       {toast && (
@@ -259,7 +446,7 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
           <div className="flex items-center gap-2">
             {!roleIsHomecare && (
               <button
-                onClick={() => setIsWalkinOpen(true)}
+                onClick={() => openWalkinForPatient(null)}
                 className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
               >
                 <Plus className="w-4 h-4" />
@@ -284,9 +471,9 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
             </span>
           </div>
           <div className="bg-white p-4 flex flex-col justify-between">
-            <span className="swiss-label">Layanan</span>
+            <span className="swiss-label">Pasien</span>
             <span className="text-xl font-extrabold font-mono text-slate-900 swiss-tabular mt-1">
-              {services.length}
+              {patients.length}
             </span>
           </div>
           <div className="bg-white p-4 flex flex-col justify-between">
@@ -302,6 +489,7 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
       <div className="flex flex-wrap border border-slate-300 bg-slate-300 gap-px">
         {[
           { id: 'bookings', label: roleIsHomecare ? 'Permintaan Homecare' : 'Antrean & Jadwal', icon: Users },
+          { id: 'patients', label: 'Data Pasien', icon: UserPlus },
           { id: 'invoices', label: 'Billing & Invoice', icon: Receipt },
           { id: 'services', label: 'Layanan & Tarif', icon: ClipboardList },
           { id: 'profile', label: 'Profil & STR/SIP', icon: Settings2 }
@@ -312,7 +500,7 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
             <button
               key={t.id}
               onClick={() => setSubTab(t.id)}
-              className={`flex-1 min-w-[140px] flex items-center justify-center gap-2 px-4 py-3 text-xs font-bold uppercase tracking-[0.05em] transition-colors cursor-pointer min-h-[44px] ${
+              className={`flex-1 min-w-[130px] flex items-center justify-center gap-2 px-3 py-3 text-xs font-bold uppercase tracking-[0.05em] transition-colors cursor-pointer min-h-[44px] ${
                 active
                   ? 'bg-slate-900 text-white'
                   : 'bg-white text-slate-700 hover:bg-slate-50'
@@ -447,7 +635,94 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
         </div>
       )}
 
-      {/* TAB 2: INVOICES */}
+      {/* TAB 2: MASTER DATA PASIEN */}
+      {subTab === 'patients' && (
+        <div className="bg-white border border-slate-300">
+          <div className="p-4 border-b border-slate-300 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={patientSearch}
+                onChange={(e) => setPatientSearch(e.target.value)}
+                placeholder="Cari nama pasien, No. RM, No. HP, pekerjaan..."
+                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+              />
+            </div>
+            <button
+              onClick={() => openPatientForm(null)}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[42px]"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Tambah Pasien Baru</span>
+            </button>
+          </div>
+
+          {filteredPatients.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500">
+              Belum ada data pasien terdaftar yang sesuai.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-200">
+              {filteredPatients.map((p) => {
+                const visitCount = p.consultation_sessions?.[0]?.count || 0;
+                return (
+                  <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">{p.name}</span>
+                        <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-slate-900 text-white">
+                          {p.no_rm}
+                        </span>
+                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase bg-slate-100 border border-slate-300 text-slate-700">
+                          {visitCount} Kunjungan
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1">
+                        {p.gender === 'P' ? 'Perempuan' : p.gender === 'L' ? 'Laki-laki' : 'Pasien'}
+                        {p.age ? `, ${p.age} th` : ''} • {p.occupation || 'Umum'}
+                        {p.phone ? ` • ${p.phone}` : ''}
+                      </p>
+                      {(p.allergies || p.chronic_conditions) && (
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          Alergi: {p.allergies || '-'} • Riwayat: {p.chronic_conditions || '-'}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {!roleIsHomecare && (
+                        <button
+                          onClick={() => openWalkinForPatient(p)}
+                          className="px-3 py-2 bg-emerald-50 hover:bg-emerald-700 hover:text-white text-emerald-800 border border-emerald-300 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[38px]"
+                        >
+                          + Antre Walk-In
+                        </button>
+                      )}
+                      <button
+                        onClick={() => openPatientForm(p)}
+                        className="w-9 h-9 flex items-center justify-center border border-slate-300 bg-white hover:bg-slate-900 hover:text-white text-slate-700 cursor-pointer"
+                        title="Edit pasien"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleDeletePatient(p)}
+                        className="w-9 h-9 flex items-center justify-center border border-slate-200 text-slate-400 hover:text-rose-700 hover:border-rose-300 hover:bg-rose-50 cursor-pointer"
+                        title="Hapus pasien"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: INVOICES */}
       {subTab === 'invoices' && (
         <div className="bg-white border border-slate-300">
           <div className="p-4 border-b border-slate-300 flex items-center justify-between bg-slate-50">
@@ -475,25 +750,36 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
                     </div>
                     <p className="text-sm font-bold text-slate-900 mt-1">{inv.patient_name}</p>
                     <p className="text-xs text-slate-500">
-                      {(inv.items || []).map((i) => i.title).join(', ')}
+                      {(inv.items || []).map((i) => `${i.title}${i.qty > 1 ? ` ×${i.qty}` : ''}`).join(', ')}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-sm font-extrabold font-mono text-slate-900 swiss-tabular">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-extrabold font-mono text-slate-900 swiss-tabular mr-1">
                       {formatRupiah(inv.total_amount)}
                     </span>
                     {inv.payment_status !== 'paid' && (
-                      <button
-                        onClick={() => handleMarkPaid(inv.id)}
-                        className="px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
-                      >
-                        Tandai Lunas
-                      </button>
+                      <div className="flex items-center border border-slate-300 divide-x divide-slate-300">
+                        <select
+                          value={payMethodMap[inv.id] || 'cash'}
+                          onChange={(e) => setPayMethodMap({ ...payMethodMap, [inv.id]: e.target.value })}
+                          className="px-2.5 py-2 text-xs font-bold bg-white min-h-[40px]"
+                        >
+                          <option value="cash">Tunai</option>
+                          <option value="transfer">Transfer</option>
+                          <option value="qris">QRIS</option>
+                        </select>
+                        <button
+                          onClick={() => handleMarkPaid(inv.id)}
+                          className="px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
+                        >
+                          Tandai Lunas
+                        </button>
+                      </div>
                     )}
                     <button
-                      onClick={() => window.print()}
-                      title="Cetak"
+                      onClick={() => setPrintingInvoice(inv)}
+                      title="Cetak Struk / Kwitansi"
                       className="w-10 h-10 flex items-center justify-center border border-slate-300 bg-white hover:bg-slate-900 hover:text-white text-slate-700 cursor-pointer"
                     >
                       <Printer className="w-4 h-4" />
@@ -506,13 +792,24 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
         </div>
       )}
 
-      {/* TAB 3: SERVICES */}
+      {/* TAB 4: SERVICES */}
       {subTab === 'services' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 bg-slate-300 gap-px border border-slate-300">
-          <form onSubmit={handleAddService} className="bg-white p-5 space-y-3.5">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 pb-2 border-b border-slate-200">
-              Tambah Layanan & Tarif
-            </h2>
+          <form onSubmit={handleSaveService} className="bg-white p-5 space-y-3.5">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                {editingServiceId ? 'Edit Layanan & Tarif' : 'Tambah Layanan & Tarif'}
+              </h2>
+              {editingServiceId && (
+                <button
+                  type="button"
+                  onClick={handleCancelEditService}
+                  className="text-[10px] font-bold uppercase text-rose-700 hover:underline cursor-pointer"
+                >
+                  Batal Edit
+                </button>
+              )}
+            </div>
             <div>
               <label className="block swiss-label mb-1">Nama Layanan *</label>
               <input
@@ -561,7 +858,7 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
               type="submit"
               className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
             >
-              Simpan Layanan
+              {editingServiceId ? 'Simpan Perubahan' : 'Simpan Layanan'}
             </button>
           </form>
 
@@ -579,12 +876,20 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
                       {s.description || `${s.duration_minutes} menit • ${s.service_mode}`}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 shrink-0">
-                    <span className="text-sm font-extrabold font-mono text-emerald-700 swiss-tabular">
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-sm font-extrabold font-mono text-emerald-700 swiss-tabular mr-1">
                       {formatRupiah(s.price)}
                     </span>
                     <button
+                      onClick={() => handleStartEditService(s)}
+                      title="Edit layanan"
+                      className="w-10 h-10 flex items-center justify-center border border-slate-300 bg-white hover:bg-slate-900 hover:text-white text-slate-700 cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
                       onClick={() => handleDeleteService(s.id)}
+                      title="Hapus layanan"
                       className="w-10 h-10 flex items-center justify-center border border-slate-200 text-slate-400 hover:text-rose-700 hover:border-rose-300 hover:bg-rose-50 cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -597,7 +902,7 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
         </div>
       )}
 
-      {/* TAB 4: PROFILE */}
+      {/* TAB 5: PROFILE */}
       {subTab === 'profile' && profileForm && (
         <form onSubmit={handleSaveProfile} className="bg-white border border-slate-300 p-5 sm:p-6 space-y-4 max-w-3xl">
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 pb-2 border-b border-slate-200">
@@ -797,7 +1102,7 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
         </form>
       )}
 
-      {/* Walk-In Modal */}
+      {/* Walk-In Modal (supports registered patient picker!) */}
       {isWalkinOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
           <div className="bg-white w-full max-w-md border border-slate-900 shadow-2xl overflow-hidden">
@@ -808,6 +1113,24 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
               </button>
             </div>
             <form onSubmit={handleAddWalkin} className="p-5 space-y-3">
+              {patients.length > 0 && (
+                <div>
+                  <label className="block swiss-label mb-1">Pilih Pasien Terdaftar (Opsional)</label>
+                  <select
+                    value={walkinPatientId}
+                    onChange={(e) => handleWalkinPatientSelect(e.target.value)}
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white"
+                  >
+                    <option value="">-- Pasien Baru / Input Manual --</option>
+                    {patients.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.no_rm} — {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block swiss-label mb-1">Nama Pasien *</label>
                 <input
@@ -862,10 +1185,117 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
         </div>
       )}
 
-      {/* Create Invoice Modal */}
+      {/* Add / Edit Patient Modal */}
+      {patientModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white w-full max-w-lg border border-slate-900 shadow-2xl overflow-hidden my-auto">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-300 bg-slate-50">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                {patientForm.id ? `Edit Pasien (${patientForm.no_rm})` : 'Tambah Pasien Baru'}
+              </h3>
+              <button onClick={() => setPatientModalOpen(false)} className="w-9 h-9 flex items-center justify-center border border-slate-300 bg-white text-slate-600 hover:bg-slate-900 hover:text-white cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSavePatientForm} className="p-5 space-y-3 max-h-[75vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block swiss-label mb-1">Nama Lengkap *</label>
+                  <input
+                    type="text"
+                    required
+                    value={patientForm.name}
+                    onChange={(e) => setPatientForm({ ...patientForm, name: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">No. HP / WhatsApp</label>
+                  <input
+                    type="text"
+                    value={patientForm.phone}
+                    onChange={(e) => setPatientForm({ ...patientForm, phone: e.target.value })}
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block swiss-label mb-1">Usia (Th)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={patientForm.age}
+                    onChange={(e) => setPatientForm({ ...patientForm, age: e.target.value })}
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Gender</label>
+                  <select
+                    value={patientForm.gender}
+                    onChange={(e) => setPatientForm({ ...patientForm, gender: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
+                  >
+                    <option value="L">Laki-laki</option>
+                    <option value="P">Perempuan</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Pekerjaan</label>
+                  <input
+                    type="text"
+                    value={patientForm.occupation}
+                    onChange={(e) => setPatientForm({ ...patientForm, occupation: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block swiss-label mb-1">Alamat Domisili</label>
+                <input
+                  type="text"
+                  value={patientForm.address}
+                  onChange={(e) => setPatientForm({ ...patientForm, address: e.target.value })}
+                  className="w-full px-3 py-2 text-sm border border-slate-300"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block swiss-label mb-1">Riwayat Alergi</label>
+                  <input
+                    type="text"
+                    value={patientForm.allergies}
+                    onChange={(e) => setPatientForm({ ...patientForm, allergies: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Penyakit Kronis</label>
+                  <input
+                    type="text"
+                    value={patientForm.chronic_conditions}
+                    onChange={(e) => setPatientForm({ ...patientForm, chronic_conditions: e.target.value })}
+                    className="w-full px-3 py-2 text-sm border border-slate-300"
+                  />
+                </div>
+              </div>
+              <button
+                type="submit"
+                disabled={savingPatient}
+                className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
+              >
+                {savingPatient ? 'Menyimpan...' : 'Simpan Data Pasien'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Multi-Item Create Invoice Modal */}
       {invoiceBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
-          <div className="bg-white w-full max-w-md border border-slate-900 shadow-2xl overflow-hidden">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white w-full max-w-lg border border-slate-900 shadow-2xl overflow-hidden my-auto">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-300 bg-slate-50">
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
                 Buat Invoice — {invoiceBooking.patient_name}
@@ -874,28 +1304,86 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleCreateInvoice} className="p-5 space-y-3">
-              <div>
-                <label className="block swiss-label mb-1">Item Layanan / Tindakan *</label>
-                <input
-                  type="text"
-                  required
-                  value={invItemTitle}
-                  onChange={(e) => setInvItemTitle(e.target.value)}
-                  className="w-full px-3 py-2.5 text-sm border border-slate-300"
-                />
+            <form onSubmit={handleCreateInvoice} className="p-5 space-y-3.5 max-h-[78vh] overflow-y-auto">
+              {services.length > 0 && (
+                <div>
+                  <label className="block swiss-label mb-1">Tambah Cepat dari Layanan Praktek</label>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) handleAddServiceToInv(e.target.value);
+                    }}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 bg-slate-50"
+                  >
+                    <option value="">+ Pilih layanan untuk ditambahkan ke tagihan...</option>
+                    {services.map((s) => (
+                      <option key={s.id} value={s.id}>{s.title} ({formatRupiah(s.price)})</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="swiss-label">Rincian Item Tagihan *</label>
+                  <button
+                    type="button"
+                    onClick={() => setInvItems([...invItems, { title: '', price: '', qty: 1 }])}
+                    className="text-[11px] font-bold uppercase text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    + Tambah Baris
+                  </button>
+                </div>
+
+                {invItems.map((it, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                    <input
+                      type="text"
+                      required
+                      placeholder="Nama tindakan / herbal / obat"
+                      value={it.title}
+                      onChange={(e) => handleInvItemChange(idx, 'title', e.target.value)}
+                      className="col-span-6 px-2.5 py-2 text-xs border border-slate-300"
+                    />
+                    <input
+                      type="number"
+                      required
+                      min={0}
+                      placeholder="Harga"
+                      value={it.price}
+                      onChange={(e) => handleInvItemChange(idx, 'price', e.target.value)}
+                      className="col-span-3 px-2 py-2 text-xs font-mono border border-slate-300"
+                    />
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      value={it.qty}
+                      onChange={(e) => handleInvItemChange(idx, 'qty', e.target.value)}
+                      className="col-span-2 px-2 py-2 text-xs font-mono border border-slate-300 text-center"
+                    />
+                    {invItems.length > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => setInvItems(invItems.filter((_, i) => i !== idx))}
+                        className="col-span-1 h-8 flex items-center justify-center text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <span className="col-span-1" />
+                    )}
+                  </div>
+                ))}
               </div>
-              <div>
-                <label className="block swiss-label mb-1">Nominal (Rp) *</label>
-                <input
-                  type="number"
-                  required
-                  min={0}
-                  value={invItemPrice}
-                  onChange={(e) => setInvItemPrice(e.target.value)}
-                  className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300"
-                />
+
+              <div className="p-3 bg-slate-50 border border-slate-300 flex items-center justify-between text-xs">
+                <span className="swiss-label">Total Tagihan</span>
+                <span className="text-base font-extrabold font-mono text-slate-900 swiss-tabular">
+                  {formatRupiah(invTotalDraft)}
+                </span>
               </div>
+
               <div>
                 <label className="block swiss-label mb-1">Metode Pembayaran</label>
                 <select
@@ -924,6 +1412,87 @@ export default function ProviderDashboard({ auth, onStartCopilotFromBooking }) {
                 Terbitkan Invoice
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Print-Isolated Kwitansi / Invoice Preview Modal */}
+      {printingInvoice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
+          <div
+            id="holisticare-print-receipt"
+            className="bg-white w-full max-w-md border border-slate-900 p-6 space-y-4"
+          >
+            <div className="flex items-start justify-between border-b border-slate-300 pb-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700">
+                  HolistiCare • Kwitansi Resmi
+                </p>
+                <h3 className="text-base font-extrabold text-slate-900">{provider?.name}</h3>
+                <p className="text-[11px] text-slate-500">
+                  {provider?.address || `${provider?.district}, ${provider?.city}`}
+                </p>
+              </div>
+              <button
+                onClick={() => setPrintingInvoice(null)}
+                className="no-print-in-receipt w-8 h-8 flex items-center justify-center border border-slate-300 text-slate-600 hover:bg-slate-900 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-xs space-y-1 font-mono">
+              <div className="flex justify-between">
+                <span className="text-slate-500">NO. INVOICE</span>
+                <span className="font-bold text-slate-900">{printingInvoice.invoice_number}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">PASIEN</span>
+                <span className="font-bold text-slate-900">{printingInvoice.patient_name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-500">STATUS</span>
+                <span className="font-bold uppercase">
+                  {printingInvoice.payment_status === 'paid'
+                    ? `LUNAS (${printingInvoice.payment_method})`
+                    : 'BELUM BAYAR'}
+                </span>
+              </div>
+            </div>
+
+            <div className="border-y border-slate-300 py-2.5 space-y-1.5 text-xs">
+              {(printingInvoice.items || []).map((item, idx) => (
+                <div key={idx} className="flex justify-between gap-2">
+                  <span>
+                    {item.title} {item.qty > 1 ? `×${item.qty}` : ''}
+                  </span>
+                  <span className="font-mono font-bold swiss-tabular">
+                    {formatRupiah((Number(item.price) || 0) * (Number(item.qty) || 1))}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between text-sm font-extrabold">
+              <span>TOTAL</span>
+              <span className="font-mono swiss-tabular">{formatRupiah(printingInvoice.total_amount)}</span>
+            </div>
+
+            <div className="no-print-in-receipt pt-2 flex gap-2">
+              <button
+                onClick={() => window.print()}
+                className="flex-1 py-2.5 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Printer className="w-4 h-4" />
+                <span>Cetak Sekarang</span>
+              </button>
+              <button
+                onClick={() => setPrintingInvoice(null)}
+                className="px-4 py-2.5 border border-slate-300 bg-white text-slate-700 text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
           </div>
         </div>
       )}
