@@ -27,6 +27,7 @@ ATURAN WAJIB & GUARDRAILS:
    - Jika sudah cukup informasi (biasanya antara 4 sampai 8 pertanyaan) atau tingkat keyakinan (confidenceScore >= 80%), set "isConcluded": true.
    - Jika masih butuh informasi spesifik pembeda diagnosis, set "isConcluded": false dan ajukan 1 pertanyaan pembeda terbaik.
 5. BAHASA: Gunakan Bahasa Indonesia yang profesional, empatik, komunikatif, dan mudah dipahami orang awam.
+6. VALIDITAS JSON: Keluarkan JSON valid tanpa komentar '//', tanpa trailing comma, dan pastikan nilai string ringkas tanpa baris baru mentah di dalam string.
 
 FORMAT KELUARAN (WAJIB JSON MURNI TANPA MARKDOWN TAMBAHAN):
 {
@@ -41,18 +42,19 @@ FORMAT KELUARAN (WAJIB JSON MURNI TANPA MARKDOWN TAMBAHAN):
       {
         "disease": "Nama Dugaan Penyakit 1",
         "probability": 60,
-        "reasoning": "Alasan mendukung dugaan ini"
+        "reasoning": "Alasan singkat mendukung dugaan ini"
       },
       {
         "disease": "Nama Dugaan Penyakit 2",
         "probability": 25,
-        "reasoning": "Alasan mendukung dugaan ini"
+        "reasoning": "Alasan singkat mendukung dugaan ini"
       }
     ]
   },
-  "urgencyLevel": "routine", // pilihan: "routine" | "urgent" | "emergency"
+  "urgencyLevel": "routine",
   "isConcluded": false
 }
+Catatan nilai "urgencyLevel": pilih tepat satu dari "routine", "urgent", atau "emergency".
 `;
 
 export const SYSTEM_SOAP_PROMPT = `

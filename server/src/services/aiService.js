@@ -19,14 +19,110 @@ function getClient() {
 }
 
 function cleanJsonResponse(rawText) {
-  let cleaned = rawText.trim();
+  let cleaned = String(rawText || '').trim();
   // Hapus markdown code block jika ada
   if (cleaned.startsWith('```json')) {
     cleaned = cleaned.replace(/^```json\s*/i, '').replace(/```\s*$/i, '');
   } else if (cleaned.startsWith('```')) {
     cleaned = cleaned.replace(/^```\s*/i, '').replace(/```\s*$/i, '');
   }
-  return cleaned.trim();
+  cleaned = cleaned.trim();
+
+  // Ambil blok objek JSON terluar bila ada teks pengantar/penutup di luar kurung kurawal
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+  }
+  return cleaned;
+}
+
+/**
+ * Mengurai output JSON dari LLM secara defensif (menangani newline/kontrol karakter tidak ter-escape di dalam string)
+ */
+export function parseAiJsonResponse(rawText) {
+  const cleaned = cleanJsonResponse(rawText);
+  try {
+    return JSON.parse(cleaned);
+  } catch (firstErr) {
+    // Escaping raw control characters (newline, tab, cr) yang muncul di dalam string JSON
+    let inString = false;
+    let escaped = false;
+    let sanitized = '';
+    for (let i = 0; i < cleaned.length; i += 1) {
+      const ch = cleaned[i];
+      if (escaped) {
+        sanitized += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        sanitized += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        sanitized += ch;
+        continue;
+      }
+      if (inString) {
+        if (ch === '\n') {
+          sanitized += '\\n';
+          continue;
+        }
+        if (ch === '\r') {
+          sanitized += '\\r';
+          continue;
+        }
+        if (ch === '\t') {
+          sanitized += '\\t';
+          continue;
+        }
+      }
+      sanitized += ch;
+    }
+
+    try {
+      return JSON.parse(sanitized);
+    } catch {
+      throw firstErr;
+    }
+  }
+}
+
+async function requestJsonCompletion(client, { model, messages, maxTokens, temperature = 0.2 }) {
+  const attempt = async (tokens, extraReminder = null) => {
+    const finalMessages = extraReminder
+      ? [...messages, { role: 'user', content: extraReminder }]
+      : messages;
+    const response = await client.chat.completions.create({
+      model,
+      messages: finalMessages,
+      temperature,
+      max_tokens: tokens,
+      response_format: { type: 'json_object' }
+    });
+    const choice = response.choices[0];
+    const rawContent = choice?.message?.content || '{}';
+    return {
+      rawContent,
+      finishReason: choice?.finish_reason || null
+    };
+  };
+
+  const first = await attempt(maxTokens);
+  try {
+    return parseAiJsonResponse(first.rawContent);
+  } catch (err) {
+    // Jika terpotong (finish_reason === 'length') atau JSON rusak, ulangi sekali dengan batas token lebih longgar
+    const retryTokens = Math.max(maxTokens * 2, 4096);
+    const second = await attempt(
+      retryTokens,
+      'PERBAIKAN FORMAT: Respons sebelumnya terpotong atau bukan JSON valid. Keluarkan ulang JSON lengkap, ringkas, valid, tanpa markdown, dan tanpa baris baru mentah di dalam string.'
+    );
+    return parseAiJsonResponse(second.rawContent);
+  }
 }
 
 function buildClinicalContextText(patientProfile, vitalSigns) {
@@ -71,17 +167,12 @@ export async function processAnamnesisTurn({ conversationHistory, patientRespons
     }
   ];
 
-  const response = await client.chat.completions.create({
-    model: model,
-    messages: messages,
-    temperature: 0.2, // Rendah untuk konsistensi & penalaran medis terarah
-    max_tokens: 900,
-    response_format: { type: 'json_object' }
+  return requestJsonCompletion(client, {
+    model,
+    messages,
+    temperature: 0.2,
+    maxTokens: 2500
   });
-
-  const rawContent = response.choices[0]?.message?.content || '{}';
-  const parsed = JSON.parse(cleanJsonResponse(rawContent));
-  return parsed;
 }
 
 /**
@@ -112,14 +203,10 @@ export async function generateSoapReport({
     }
   ];
 
-  const response = await client.chat.completions.create({
-    model: model,
-    messages: messages,
+  return requestJsonCompletion(client, {
+    model,
+    messages,
     temperature: 0.2,
-    max_tokens: therapyMode === 'integrative' ? 2600 : 1500,
-    response_format: { type: 'json_object' }
+    maxTokens: therapyMode === 'integrative' ? 4500 : 3500
   });
-
-  const rawContent = response.choices[0]?.message?.content || '{}';
-  return JSON.parse(cleanJsonResponse(rawContent));
 }
