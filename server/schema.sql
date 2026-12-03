@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS public.providers (
     homecare_fee INTEGER DEFAULT 0,
     homecare_coverage TEXT,
     image_url TEXT,
+    avatar_url TEXT,
     is_active BOOLEAN DEFAULT true,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
@@ -65,6 +66,7 @@ ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS village TEXT;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS homecare_fee INTEGER DEFAULT 0;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS homecare_coverage TEXT;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS image_url TEXT;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 
 -- 3. Tabel Layanan & Tarif Transparan
 CREATE TABLE IF NOT EXISTS public.services (

@@ -111,6 +111,7 @@ export async function updateMyProvider(req, res) {
       homecare_fee,
       homecare_coverage,
       image_url,
+      avatar_url,
       is_active
     } = req.body || {};
 
@@ -139,13 +140,15 @@ export async function updateMyProvider(req, res) {
       updated_at: new Date().toISOString()
     };
 
-    if (image_url !== undefined) {
-      const parsedImg = sanitizeProviderImageUrl(image_url);
+    const mediaFields = { image_url, avatar_url };
+    for (const [field, rawValue] of Object.entries(mediaFields)) {
+      if (rawValue === undefined) continue;
+      const parsedImg = sanitizeProviderImageUrl(rawValue);
       if (!parsedImg.ok) {
         return res.status(400).json({ success: false, message: parsedImg.message });
       }
-      if (parsedImg.value !== (provider.image_url ?? null)) {
-        updatePayload.image_url = parsedImg.value;
+      if (parsedImg.value !== (provider[field] ?? null)) {
+        updatePayload[field] = parsedImg.value;
       }
     }
 
@@ -157,10 +160,10 @@ export async function updateMyProvider(req, res) {
       .single();
 
     if (error) {
-      if (error.message && error.message.includes('image_url')) {
+      if (error.message && (error.message.includes('image_url') || error.message.includes('avatar_url'))) {
         return res.status(400).json({
           success: false,
-          message: 'Kolom image_url belum ada di tabel providers Supabase. Jalankan migrasi SQL schema.sql terbaru terlebih dahulu.'
+          message: 'Kolom image_url / avatar_url belum ada di tabel providers Supabase. Jalankan migrasi SQL schema.sql terbaru terlebih dahulu.'
         });
       }
       throw error;

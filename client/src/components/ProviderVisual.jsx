@@ -40,10 +40,16 @@ function getInitials(name) {
   return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
-export default function ProviderVisual({ provider, compact = false, className = '' }) {
+export default function ProviderVisual({
+  provider,
+  variant = 'cover',
+  compact = false,
+  className = ''
+}) {
   const [failedUrl, setFailedUrl] = useState(null);
 
-  const imageUrl = provider?.image_url;
+  const isAvatar = variant === 'avatar' || compact;
+  const imageUrl = isAvatar ? provider?.avatar_url : provider?.image_url;
   const theme = KIND_THEME[provider?.provider_kind] || KIND_THEME.clinic;
   const Icon = theme.Icon;
   const kindLabel = PROVIDER_KIND_MAP[provider?.provider_kind]?.label || 'Layanan Kesehatan';
@@ -52,7 +58,7 @@ export default function ProviderVisual({ provider, compact = false, className = 
     return (
       <img
         src={imageUrl}
-        alt={provider?.name || 'Foto penyedia layanan'}
+        alt={provider?.name || (isAvatar ? 'Logo atau foto profil' : 'Foto penyedia layanan')}
         loading="lazy"
         onError={() => setFailedUrl(imageUrl)}
         className={`w-full h-full object-cover ${className}`}
@@ -64,20 +70,22 @@ export default function ProviderVisual({ provider, compact = false, className = 
     <div
       className={`w-full h-full bg-gradient-to-br ${theme.bg} relative overflow-hidden flex items-center justify-center select-none ${className}`}
     >
-      {/* Swiss Architectural Grid Overlay */}
       <div
         aria-hidden="true"
         className="absolute inset-0 opacity-15"
         style={{
           backgroundImage:
             'linear-gradient(to right, rgba(255,255,255,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.28) 1px, transparent 1px)',
-          backgroundSize: compact ? '12px 12px' : '24px 24px'
+          backgroundSize: isAvatar ? '10px 10px' : '24px 24px'
         }}
       />
 
-      {compact ? (
-        <div className="relative z-10 flex items-center justify-center text-white font-mono font-extrabold text-sm tracking-wider">
-          {getInitials(provider?.name)}
+      {isAvatar ? (
+        <div className="relative z-10 flex flex-col items-center justify-center text-white leading-none">
+          <Icon className="w-4 h-4 text-emerald-300 mb-0.5" />
+          <span className="font-mono font-extrabold text-[11px] tracking-wider">
+            {getInitials(provider?.name)}
+          </span>
         </div>
       ) : (
         <div className="relative z-10 flex items-center gap-3 px-4 pt-5">

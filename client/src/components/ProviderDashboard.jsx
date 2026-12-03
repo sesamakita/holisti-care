@@ -554,7 +554,7 @@ export default function ProviderDashboard({
   const handleSaveHomecareSettings = (e) =>
     saveProviderSettings(e, 'Aturan & tarif panggilan ke rumah (Homecare) disimpan.');
 
-  const handleImageFileChange = (e) => {
+  const handleImageFileChange = (field, maxW, maxH) => (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
@@ -566,8 +566,6 @@ export default function ProviderDashboard({
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxW = 720;
-        const maxH = 450;
         const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
         const w = Math.max(1, Math.round(img.width * ratio));
         const h = Math.max(1, Math.round(img.height * ratio));
@@ -580,7 +578,7 @@ export default function ProviderDashboard({
         if (!dataUrl.startsWith('data:image/webp')) {
           dataUrl = canvas.toDataURL('image/jpeg', 0.82);
         }
-        setProfileForm((prev) => ({ ...prev, image_url: dataUrl }));
+        setProfileForm((prev) => ({ ...prev, [field]: dataUrl }));
       };
       img.onerror = () => alert('Berkas gambar tidak dapat dibaca.');
       img.src = String(reader.result || '');
@@ -1412,47 +1410,72 @@ export default function ProviderDashboard({
             Profil Praktek & Verifikasi STR / SIP
           </h2>
 
-          {/* Foto / Logo Direktori */}
-          <div className="p-3.5 bg-slate-50 border border-slate-300 flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-            <div className="w-full sm:w-52 h-28 border border-slate-300 overflow-hidden bg-slate-100 shrink-0">
-              <ProviderVisual provider={profileForm} />
-            </div>
-            <div className="flex-1 min-w-0 space-y-2 w-full">
-              <div>
-                <p className="swiss-label text-slate-800">Foto Klinik / Profil Nakes (Opsional)</p>
-                <p className="text-[11px] text-slate-500 leading-relaxed">
-                  Ditampilkan sebagai sampul card pada direktori publik. Format PNG/JPG/WebP, otomatis dikompresi.
-                </p>
+          {/* Foto Sampul & Logo Bulat Direktori */}
+          <div className="p-4 bg-slate-50 border border-slate-300 space-y-4">
+            <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+              <div className="relative w-full sm:w-56 shrink-0 pb-4">
+                <div className="w-full h-28 border border-slate-300 overflow-hidden bg-slate-100">
+                  <ProviderVisual provider={profileForm} variant="cover" />
+                </div>
+                <div className="absolute right-3 bottom-0 w-14 h-14 rounded-full border-2 border-white shadow-md bg-white overflow-hidden">
+                  <ProviderVisual provider={profileForm} variant="avatar" />
+                </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
-                  <ImagePlus className="w-3.5 h-3.5" />
-                  <span>Unggah Foto</span>
-                  <input
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp"
-                    onChange={handleImageFileChange}
-                    className="hidden"
-                  />
-                </label>
-                {profileForm.image_url && (
-                  <button
-                    type="button"
-                    onClick={() => setProfileForm({ ...profileForm, image_url: null })}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 hover:border-rose-500 text-rose-700 text-xs font-bold uppercase tracking-wider cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Hapus Foto</span>
-                  </button>
-                )}
+
+              <div className="flex-1 min-w-0 space-y-3 w-full">
+                {[
+                  {
+                    field: 'image_url',
+                    title: 'Foto Sampul Klinik / Praktek (Opsional)',
+                    hint: 'Ditampilkan sebagai gambar latar atas card direktori.',
+                    maxW: 720,
+                    maxH: 450
+                  },
+                  {
+                    field: 'avatar_url',
+                    title: 'Foto Profil / Logo Lingkaran (Opsional)',
+                    hint: 'Ditampilkan di lingkaran kanan card dan header detail.',
+                    maxW: 300,
+                    maxH: 300
+                  }
+                ].map(({ field, title, hint, maxW, maxH }) => (
+                  <div key={field} className="space-y-1.5 pb-2.5 border-b border-slate-200 last:border-b-0 last:pb-0">
+                    <div>
+                      <p className="swiss-label text-slate-800">{title}</p>
+                      <p className="text-[11px] text-slate-500">{hint}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-900 hover:bg-emerald-700 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer">
+                        <ImagePlus className="w-3.5 h-3.5" />
+                        <span>Unggah</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleImageFileChange(field, maxW, maxH)}
+                          className="hidden"
+                        />
+                      </label>
+                      {profileForm[field] && (
+                        <button
+                          type="button"
+                          onClick={() => setProfileForm({ ...profileForm, [field]: null })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-300 hover:border-rose-500 text-rose-700 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Hapus</span>
+                        </button>
+                      )}
+                      <input
+                        type="url"
+                        value={profileForm[field]?.startsWith('data:') ? '' : (profileForm[field] || '')}
+                        onChange={(e) => setProfileForm({ ...profileForm, [field]: e.target.value })}
+                        placeholder="Atau URL https://..."
+                        className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                ))}
               </div>
-              <input
-                type="url"
-                value={profileForm.image_url?.startsWith('data:') ? '' : (profileForm.image_url || '')}
-                onChange={(e) => setProfileForm({ ...profileForm, image_url: e.target.value })}
-                placeholder="Atau tempel URL foto https://..."
-                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 bg-white"
-              />
             </div>
           </div>
 
