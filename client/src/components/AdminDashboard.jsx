@@ -13,7 +13,9 @@ import {
   Search,
   Eye,
   X,
-  Percent
+  Percent,
+  Ticket,
+  Copy
 } from 'lucide-react';
 import {
   apiGetAdminOverview,
@@ -21,6 +23,8 @@ import {
   apiAdminToggleSuspend,
   apiAdminProcessCreditOrder,
   apiAdminUpdateCreditPricing,
+  apiAdminGenerateCreditVouchers,
+  apiAdminDeleteCreditVoucher,
   apiAdminUpdateBookingFeeConfig,
   apiAdminProcessPaymentTransaction,
   apiAdminResolveReport
@@ -43,6 +47,12 @@ export default function AdminDashboard() {
   const [bookingFeeForm, setBookingFeeForm] = useState(null);
   const [savingBookingFee, setSavingBookingFee] = useState(false);
   const [paymentTransactions, setPaymentTransactions] = useState([]);
+  const [creditVouchers, setCreditVouchers] = useState([]);
+  const [voucherCreditsAmount, setVoucherCreditsAmount] = useState(50);
+  const [voucherQuantity, setVoucherQuantity] = useState(1);
+  const [voucherNote, setVoucherNote] = useState('');
+  const [generatingVoucher, setGeneratingVoucher] = useState(false);
+  const [lastGeneratedVouchers, setLastGeneratedVouchers] = useState([]);
 
   const [providerSearch, setProviderSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('all');
@@ -66,6 +76,7 @@ export default function AdminDashboard() {
       setPricingForm(res.pricing || null);
       setBookingFeeForm(res.bookingFeeConfig || null);
       setPaymentTransactions(res.paymentTransactions || []);
+      setCreditVouchers(res.creditVouchers || []);
     } catch (err) {
       alert(err.message);
     } finally {
@@ -145,6 +156,47 @@ export default function AdminDashboard() {
     } finally {
       setSavingPricing(false);
     }
+  };
+
+  const handleGenerateVouchers = async (e) => {
+    e.preventDefault();
+    const amount = parseInt(voucherCreditsAmount, 10);
+    if (!amount || amount < 1) {
+      alert('Pilih atau masukkan jumlah kredit voucher terlebih dahulu (minimal 1).');
+      return;
+    }
+    setGeneratingVoucher(true);
+    try {
+      const res = await apiAdminGenerateCreditVouchers({
+        credits_amount: amount,
+        quantity: parseInt(voucherQuantity, 10) || 1,
+        note: voucherNote
+      });
+      setLastGeneratedVouchers(res.vouchers || []);
+      setVoucherNote('');
+      showToast(`${(res.vouchers || []).length} kode voucher (+${amount} Kredit) berhasil di-generate.`);
+      loadOverview();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setGeneratingVoucher(false);
+    }
+  };
+
+  const handleDeleteVoucher = async (v) => {
+    if (!window.confirm(`Hapus voucher ${v.code}?`)) return;
+    try {
+      await apiAdminDeleteCreditVoucher(v.id);
+      showToast(`Voucher ${v.code} dihapus.`);
+      loadOverview();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleCopyVoucher = (code) => {
+    navigator.clipboard?.writeText(code);
+    showToast(`Kode ${code} disalin.`);
   };
 
   const handleSaveBookingFee = async (e) => {
@@ -897,6 +949,176 @@ export default function AdminDashboard() {
               </button>
             </form>
           )}
+
+          {/* Generate & Daftar Kode Voucher Kredit AI */}
+          <div className="lg:col-span-12 grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <form onSubmit={handleGenerateVouchers} className="lg:col-span-5 bg-white border border-slate-300 p-5 space-y-4">
+              <div className="pb-2 border-b border-slate-200 flex items-center gap-2">
+                <Ticket className="w-4 h-4 text-emerald-700" />
+                <div>
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                    Generate Kode Voucher Kredit AI
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Pilih jumlah kredit voucher lalu generate kode unik untuk klinik/mitra.
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="block swiss-label">Pilih Nominal Kredit Voucher *</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[10, 25, 50, 100, 150, 500].map((preset) => {
+                    const active = Number(voucherCreditsAmount) === preset;
+                    return (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setVoucherCreditsAmount(preset)}
+                        className={`py-2 px-2.5 border text-xs font-mono font-bold cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-emerald-700 text-white border-emerald-800'
+                            : 'bg-white text-slate-800 border-slate-300 hover:bg-emerald-50'
+                        }`}
+                      >
+                        +{preset} Kredit
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block swiss-label mb-1">Atau Isi Kredit Custom</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={10000}
+                      required
+                      value={voucherCreditsAmount}
+                      onChange={(e) => setVoucherCreditsAmount(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                    />
+                  </div>
+                  <div>
+                    <label className="block swiss-label mb-1">Jumlah Kode Dibuat</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={voucherQuantity}
+                      onChange={(e) => setVoucherQuantity(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block swiss-label mb-1">Catatan / Keterangan (Opsional)</label>
+                <input
+                  type="text"
+                  value={voucherNote}
+                  onChange={(e) => setVoucherNote(e.target.value)}
+                  placeholder="cth: Bonus Mitra Baru / Promo Event"
+                  className="w-full px-3 py-2 text-xs border border-slate-300"
+                />
+              </div>
+
+              <button
+                type="submit"
+                disabled={generatingVoucher}
+                className="w-full py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer min-h-[42px]"
+              >
+                {generatingVoucher && <Loader2 className="w-4 h-4 animate-spin" />}
+                <Ticket className="w-4 h-4" />
+                <span>Generate Voucher (+{voucherCreditsAmount || 0} Kredit)</span>
+              </button>
+
+              {lastGeneratedVouchers.length > 0 && (
+                <div className="p-3 bg-emerald-50 border border-emerald-300 space-y-1.5">
+                  <span className="swiss-label text-emerald-800 block">Voucher Baru Berhasil Dibuat</span>
+                  {lastGeneratedVouchers.map((v) => (
+                    <div key={v.id} className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 border border-emerald-200">
+                      <span className="font-mono text-xs font-extrabold text-slate-900">{v.code}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyVoucher(v.code)}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-emerald-700 cursor-pointer"
+                      >
+                        <Copy className="w-3 h-3" />
+                        <span>Salin</span>
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </form>
+
+            <div className="lg:col-span-7 bg-white border border-slate-300">
+              <div className="p-4 border-b border-slate-300 bg-slate-50 flex items-center justify-between">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                  Daftar Kode Voucher ({creditVouchers.length})
+                </h2>
+                <span className="text-[11px] font-mono text-slate-500">
+                  Tersedia: {creditVouchers.filter((v) => !v.is_redeemed).length}
+                </span>
+              </div>
+              <div className="divide-y divide-slate-200 max-h-96 overflow-y-auto">
+                {creditVouchers.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    Belum ada kode voucher yang di-generate.
+                  </div>
+                ) : (
+                  creditVouchers.map((v) => (
+                    <div key={v.id} className="p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono font-extrabold text-slate-900">{v.code}</span>
+                          <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-slate-100 border border-slate-300 text-slate-800">
+                            +{v.credits_amount} Kredit
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold uppercase border ${
+                              v.is_redeemed
+                                ? 'bg-slate-100 text-slate-500 border-slate-300'
+                                : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                            }`}
+                          >
+                            {v.is_redeemed ? 'Terpakai' : 'Tersedia'}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {v.is_redeemed
+                            ? `Ditukar oleh ${v.providers?.name || 'Mitra'} • ${new Date(v.redeemed_at).toLocaleString('id-ID')}`
+                            : v.note || `Dibuat ${new Date(v.created_at).toLocaleString('id-ID')}`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyVoucher(v.code)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 border border-slate-300 bg-white hover:bg-slate-900 hover:text-white text-[11px] font-bold uppercase cursor-pointer"
+                        >
+                          <Copy className="w-3 h-3" />
+                          <span>Salin</span>
+                        </button>
+                        {!v.is_redeemed && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteVoucher(v)}
+                            title="Hapus voucher belum terpakai"
+                            className="p-1.5 border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

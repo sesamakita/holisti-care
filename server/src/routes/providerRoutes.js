@@ -14,7 +14,7 @@ import {
   createInvoice,
   markInvoicePaid
 } from '../controllers/providerController.js';
-import { getMyCredits, createCreditOrder } from '../controllers/platformController.js';
+import { getMyCredits, createCreditOrder, redeemCreditVoucher } from '../controllers/platformController.js';
 
 const router = Router();
 
@@ -34,5 +34,6 @@ router.post('/invoices', createInvoice);
 router.patch('/invoices/:id/pay', markInvoicePaid);
 router.get('/credits', getMyCredits);
 router.post('/credits/order', createCreditOrder);
+router.post('/credits/redeem-voucher', redeemCreditVoucher);
 
 export default router;

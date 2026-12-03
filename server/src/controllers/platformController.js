@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import { createNotification } from '../services/notificationService.js';
 import { supabaseAdmin } from '../services/supabaseService.js';
 import {
@@ -169,6 +170,47 @@ export async function createCreditOrder(req, res) {
   }
 }
 
+export async function redeemCreditVoucher(req, res) {
+  try {
+    const provider = req.provider;
+    if (!provider) {
+      return res.status(404).json({ success: false, message: 'Profil penyedia jasa belum ditemukan.' });
+    }
+
+    const { code } = req.body || {};
+    const cleanCode = String(code || '').trim().toUpperCase();
+    if (!cleanCode) {
+      return res.status(400).json({ success: false, message: 'Kode voucher wajib diisi.' });
+    }
+
+    const { data, error } = await req.db.rpc('redeem_ai_credit_voucher', {
+      p_code: cleanCode,
+      p_provider_id: provider.id
+    });
+
+    if (error) {
+      const msg = error.message || '';
+      if (msg.includes('redeem_ai_credit_voucher') || error.code === 'PGRST202') {
+        return res.status(400).json({
+          success: false,
+          message: 'Fungsi voucher belum aktif di Supabase. Jalankan migrasi SQL server/schema.sql terbaru.'
+        });
+      }
+      return res.status(400).json({ success: false, message: msg || 'Gagal menukarkan kode voucher.' });
+    }
+
+    return res.json({
+      success: true,
+      code: data?.code || cleanCode,
+      credits_added: Number(data?.credits_added) || 0,
+      balance_after: Number(data?.balance_after) ?? provider.ai_credits
+    });
+  } catch (err) {
+    console.error('redeemCreditVoucher error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
 export async function createReport(req, res) {
   try {
     const { target_provider_id, booking_id, category, description } = req.body || {};
@@ -240,7 +282,8 @@ export async function getAdminOverview(req, res) {
       patientsCountRes,
       pricing,
       bookingFeeConfig,
-      paymentTxRes
+      paymentTxRes,
+      vouchersRes
     ] = await Promise.all([
       req.db
         .from('providers')
@@ -264,6 +307,11 @@ export async function getAdminOverview(req, res) {
         .from('platform_payment_transactions')
         .select('*, providers(name), bookings(patient_name, scheduled_date, status, booking_type)')
         .order('created_at', { ascending: false })
+        .limit(100),
+      req.db
+        .from('ai_credit_vouchers')
+        .select('*, providers:redeemed_by_provider_id(name)')
+        .order('created_at', { ascending: false })
         .limit(100)
     ]);
 
@@ -271,6 +319,7 @@ export async function getAdminOverview(req, res) {
     const creditOrders = ordersRes.error ? [] : (ordersRes.data || []);
     const reports = reportsRes.error ? [] : (reportsRes.data || []);
     const paymentTransactions = paymentTxRes.error ? [] : (paymentTxRes.data || []);
+    const creditVouchers = vouchersRes.error ? [] : (vouchersRes.data || []);
 
     const approvedCreditRevenue = creditOrders
       .filter((o) => o.status === 'approved')
@@ -301,7 +350,8 @@ export async function getAdminOverview(req, res) {
       reports,
       pricing,
       bookingFeeConfig,
-      paymentTransactions
+      paymentTransactions,
+      creditVouchers
     });
   } catch (err) {
     console.error('getAdminOverview error:', err);
@@ -520,6 +570,77 @@ export async function updateCreditPricing(req, res) {
     return res.json({ success: true, pricing: data.value });
   } catch (err) {
     console.error('updateCreditPricing error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function generateCreditVouchers(req, res) {
+  try {
+    const { credits_amount, quantity = 1, prefix = 'HC', note = '' } = req.body || {};
+    const credits = parseInt(credits_amount, 10);
+    const qty = Math.min(50, Math.max(1, parseInt(quantity, 10) || 1));
+
+    if (!Number.isInteger(credits) || credits < 1 || credits > 10000) {
+      return res.status(400).json({
+        success: false,
+        message: 'Pilih jumlah kredit voucher yang valid (1 - 10.000 kredit).'
+      });
+    }
+
+    const cleanPrefix = (String(prefix || 'HC').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6)) || 'HC';
+    const cleanNote = note?.trim() || null;
+
+    const rows = Array.from({ length: qty }, () => ({
+      code: `${cleanPrefix}-${credits}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+      credits_amount: credits,
+      note: cleanNote,
+      is_redeemed: false,
+      created_by: req.user?.id || null
+    }));
+
+    const { data, error } = await req.db
+      .from('ai_credit_vouchers')
+      .insert(rows)
+      .select();
+
+    if (error) {
+      if (error.message && error.message.includes('ai_credit_vouchers')) {
+        return res.status(400).json({
+          success: false,
+          message: 'Tabel ai_credit_vouchers belum ada di Supabase. Jalankan migrasi SQL server/schema.sql terbaru.'
+        });
+      }
+      throw error;
+    }
+
+    return res.json({ success: true, vouchers: data || [] });
+  } catch (err) {
+    console.error('generateCreditVouchers error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function deleteCreditVoucher(req, res) {
+  try {
+    const { id } = req.params;
+    const { data, error } = await req.db
+      .from('ai_credit_vouchers')
+      .delete()
+      .eq('id', id)
+      .eq('is_redeemed', false)
+      .select()
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) {
+      return res.status(400).json({
+        success: false,
+        message: 'Voucher tidak ditemukan atau sudah pernah ditukarkan sehingga tidak dapat dihapus.'
+      });
+    }
+    return res.json({ success: true, deletedId: id });
+  } catch (err) {
+    console.error('deleteCreditVoucher error:', err);
     return res.status(500).json({ success: false, message: err.message });
   }
 }

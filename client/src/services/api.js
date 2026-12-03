@@ -317,6 +317,13 @@ export async function apiCreateCreditOrder(payload) {
   });
 }
 
+export async function apiRedeemCreditVoucher(code) {
+  return requestJson(`${PROVIDER_BASE}/credits/redeem-voucher`, {
+    method: 'POST',
+    body: JSON.stringify({ code })
+  });
+}
+
 /**
  * ========================================================
  * API PLATFORM, PENGADUAN & ADMIN PEMILIK PLATFORM
@@ -371,6 +378,19 @@ export async function apiAdminUpdateCreditPricing(payload) {
   return requestJson(`${PLATFORM_BASE}/admin/pricing`, {
     method: 'PUT',
     body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminGenerateCreditVouchers(payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/credit-vouchers`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminDeleteCreditVoucher(id) {
+  return requestJson(`${PLATFORM_BASE}/admin/credit-vouchers/${id}`, {
+    method: 'DELETE'
   });
 }
 

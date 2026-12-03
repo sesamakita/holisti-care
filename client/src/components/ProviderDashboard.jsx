@@ -40,7 +40,8 @@ import {
   CalendarPlus,
   BarChart3,
   Coins,
-  Flag
+  Flag,
+  Ticket
 } from 'lucide-react';
 import ProviderVisual from './ProviderVisual';
 import {
@@ -62,6 +63,7 @@ import {
   apiDeletePatient,
   apiGetMyCredits,
   apiCreateCreditOrder,
+  apiRedeemCreditVoucher,
   apiCreateReport
 } from '../services/api';
 import {
@@ -207,6 +209,8 @@ export default function ProviderDashboard({
   const [creditPayMethod, setCreditPayMethod] = useState('transfer');
   const [creditProofNote, setCreditProofNote] = useState('');
   const [submittingCreditOrder, setSubmittingCreditOrder] = useState(false);
+  const [voucherCode, setVoucherCode] = useState('');
+  const [redeemingVoucher, setRedeemingVoucher] = useState(false);
   const [reportModal, setReportModal] = useState(null);
   const [reportCategory, setReportCategory] = useState('Pasien Bermasalah / No-Show Berulang');
   const [reportDesc, setReportDesc] = useState('');
@@ -1021,6 +1025,23 @@ export default function ProviderDashboard({
       alert(err.message);
     } finally {
       setSubmittingCreditOrder(false);
+    }
+  };
+
+  const handleRedeemVoucher = async (e) => {
+    e.preventDefault();
+    const cleaned = voucherCode.trim().toUpperCase();
+    if (!cleaned) return;
+    setRedeemingVoucher(true);
+    try {
+      const res = await apiRedeemCreditVoucher(cleaned);
+      setVoucherCode('');
+      showToast(`Voucher ${res.code} ditukar! +${res.credits_added} Kredit AI ditambahkan.`);
+      loadAll();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setRedeemingVoucher(false);
     }
   };
 
@@ -2273,6 +2294,42 @@ export default function ProviderDashboard({
               </span>
             </div>
           </div>
+
+          {/* Tukar Kode Voucher Kredit AI */}
+          <form
+            onSubmit={handleRedeemVoucher}
+            className="bg-emerald-50/70 border border-emerald-300 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-start gap-2.5">
+              <Ticket className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-950">
+                  Punya Kode Voucher Kredit AI?
+                </h3>
+                <p className="text-[11px] text-emerald-900/80">
+                  Masukkan kode voucher dari Admin Platform untuk langsung menambah saldo Kredit AI Anda.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-stretch gap-2 sm:min-w-[320px]">
+              <input
+                type="text"
+                required
+                value={voucherCode}
+                onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
+                placeholder="cth: HC-50-A1B2C3"
+                className="flex-1 px-3 py-2 text-xs font-mono font-bold uppercase tracking-wider border border-emerald-400 bg-white focus:outline-none focus:border-emerald-700"
+              />
+              <button
+                type="submit"
+                disabled={redeemingVoucher || !voucherCode.trim()}
+                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 cursor-pointer shrink-0 min-h-[40px]"
+              >
+                {redeemingVoucher && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Tukar Voucher</span>
+              </button>
+            </div>
+          </form>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Form Pilih Paket atau Jumlah Kredit Sendiri */}

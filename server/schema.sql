@@ -333,6 +333,22 @@ CREATE TABLE IF NOT EXISTS public.ai_credit_ledger (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS public.ai_credit_vouchers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code TEXT UNIQUE NOT NULL,
+    credits_amount INTEGER NOT NULL CHECK (credits_amount > 0),
+    note TEXT,
+    is_redeemed BOOLEAN NOT NULL DEFAULT false,
+    redeemed_by_provider_id UUID REFERENCES public.providers(id) ON DELETE SET NULL,
+    redeemed_by_user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    redeemed_at TIMESTAMP WITH TIME ZONE,
+    created_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_credit_vouchers_code ON public.ai_credit_vouchers (upper(code));
+CREATE INDEX IF NOT EXISTS idx_ai_credit_vouchers_status ON public.ai_credit_vouchers (is_redeemed, created_at DESC);
+
 -- 8D. Tabel Pengaduan & Penyelesaian Sengketa Platform
 CREATE TABLE IF NOT EXISTS public.platform_reports (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -679,3 +695,89 @@ CREATE POLICY "Participants and admins update payment transactions" ON public.pl
       SELECT 1 FROM public.providers p WHERE p.id = platform_payment_transactions.provider_id AND p.owner_id = auth.uid()
     )
   );
+
+-- AI Credit Vouchers: Admin kelola semua voucher, provider hanya bisa melihat voucher yang sudah ditukarnya sendiri
+ALTER TABLE public.ai_credit_vouchers ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Admins manage all credit vouchers" ON public.ai_credit_vouchers;
+CREATE POLICY "Admins manage all credit vouchers" ON public.ai_credit_vouchers
+  FOR ALL USING (public.is_platform_admin()) WITH CHECK (public.is_platform_admin());
+
+DROP POLICY IF EXISTS "Users view own redeemed vouchers" ON public.ai_credit_vouchers;
+CREATE POLICY "Users view own redeemed vouchers" ON public.ai_credit_vouchers
+  FOR SELECT USING (redeemed_by_user_id = auth.uid());
+
+CREATE OR REPLACE FUNCTION public.redeem_ai_credit_voucher(p_code TEXT, p_provider_id UUID)
+RETURNS JSONB AS $$
+DECLARE
+  v_voucher RECORD;
+  v_current_credits INTEGER;
+  v_next_credits INTEGER;
+  v_clean_code TEXT;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Autentikasi diperlukan.';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.providers
+    WHERE id = p_provider_id AND owner_id = auth.uid()
+  ) THEN
+    RAISE EXCEPTION 'Profil penyedia jasa tidak ditemukan atau bukan milik Anda.';
+  END IF;
+
+  v_clean_code := upper(trim(COALESCE(p_code, '')));
+  IF v_clean_code = '' THEN
+    RAISE EXCEPTION 'Kode voucher wajib diisi.';
+  END IF;
+
+  SELECT * INTO v_voucher
+  FROM public.ai_credit_vouchers
+  WHERE upper(code) = v_clean_code
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Kode voucher tidak ditemukan.';
+  END IF;
+
+  IF v_voucher.is_redeemed THEN
+    RAISE EXCEPTION 'Kode voucher ini sudah pernah digunakan.';
+  END IF;
+
+  UPDATE public.ai_credit_vouchers
+  SET is_redeemed = true,
+      redeemed_by_provider_id = p_provider_id,
+      redeemed_by_user_id = auth.uid(),
+      redeemed_at = timezone('utc'::text, now())
+  WHERE id = v_voucher.id;
+
+  SELECT COALESCE(ai_credits, 10) INTO v_current_credits
+  FROM public.providers
+  WHERE id = p_provider_id
+  FOR UPDATE;
+
+  v_next_credits := v_current_credits + v_voucher.credits_amount;
+
+  UPDATE public.providers
+  SET ai_credits = v_next_credits,
+      updated_at = timezone('utc'::text, now())
+  WHERE id = p_provider_id;
+
+  INSERT INTO public.ai_credit_ledger (provider_id, delta, balance_after, reason, reference_id)
+  VALUES (
+    p_provider_id,
+    v_voucher.credits_amount,
+    v_next_credits,
+    'Penukaran Voucher Kredit AI (' || v_voucher.code || ')',
+    v_voucher.code
+  );
+
+  RETURN jsonb_build_object(
+    'code', v_voucher.code,
+    'credits_added', v_voucher.credits_amount,
+    'balance_after', v_next_credits
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.redeem_ai_credit_voucher(TEXT, UUID) TO authenticated;

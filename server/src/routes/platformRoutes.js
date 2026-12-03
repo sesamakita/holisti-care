@@ -10,6 +10,8 @@ import {
   toggleSuspendProvider,
   processCreditOrder,
   updateCreditPricing,
+  generateCreditVouchers,
+  deleteCreditVoucher,
   updateBookingFeeConfig,
   processPaymentTransaction,
   handlePaymentWebhook,
@@ -30,6 +32,8 @@ router.patch('/admin/providers/:id/verify', requireAuth, requireRole('admin'), v
 router.patch('/admin/providers/:id/suspend', requireAuth, requireRole('admin'), toggleSuspendProvider);
 router.patch('/admin/credit-orders/:id', requireAuth, requireRole('admin'), processCreditOrder);
 router.put('/admin/pricing', requireAuth, requireRole('admin'), updateCreditPricing);
+router.post('/admin/credit-vouchers', requireAuth, requireRole('admin'), generateCreditVouchers);
+router.delete('/admin/credit-vouchers/:id', requireAuth, requireRole('admin'), deleteCreditVoucher);
 router.put('/admin/booking-fee', requireAuth, requireRole('admin'), updateBookingFeeConfig);
 router.patch('/admin/payment-transactions/:id', requireAuth, requireRole('admin'), processPaymentTransaction);
 router.patch('/admin/reports/:id', requireAuth, requireRole('admin'), resolveReport);
