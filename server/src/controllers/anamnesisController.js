@@ -14,6 +14,104 @@ const sessions = new Map();
 
 const DEFAULT_GREETING = 'Halo, selamat datang di sesi anamnesis klinis. Apa keluhan utama yang dirasakan pasien hari ini?';
 
+function getProviderCreditBlock(req) {
+  if (req.provider?.is_suspended === true) {
+    return {
+      status: 403,
+      body: {
+        success: false,
+        message: 'Akun praktek Anda sedang disuspend oleh Admin Platform. Layanan AI Co-Pilot dinonaktifkan sementara.'
+      }
+    };
+  }
+  const credits = req.provider?.ai_credits;
+  if (req.provider && credits !== undefined && credits !== null && Number(credits) <= 0) {
+    return {
+      status: 402,
+      body: {
+        success: false,
+        code: 'INSUFFICIENT_AI_CREDITS',
+        message:
+          'Saldo Kredit AI Co-Pilot Anda habis (0 kredit). Silakan ajukan top-up atau tukar voucher di tab Kredit AI pada Dashboard Praktek.'
+      }
+    };
+  }
+  return null;
+}
+
+async function isSessionAlreadyCharged(req, session) {
+  if (session?.creditCharged) return true;
+  if (!req.provider?.id || !session?.sessionId) return false;
+
+  try {
+    const { data } = await req.db
+      .from('ai_credit_ledger')
+      .select('id')
+      .eq('provider_id', req.provider.id)
+      .eq('reference_id', session.sessionId)
+      .lt('delta', 0)
+      .limit(1)
+      .maybeSingle();
+
+    if (data?.id) {
+      session.creditCharged = true;
+      return true;
+    }
+  } catch {
+    // Non-blocking bila tabel ledger belum tersedia
+  }
+  return false;
+}
+
+async function chargeSessionCreditOnce(req, session) {
+  const remainingCredits = req.provider?.ai_credits;
+  if (!req.provider || remainingCredits === undefined || remainingCredits === null) {
+    return null;
+  }
+  if (await isSessionAlreadyCharged(req, session)) {
+    return Number(remainingCredits);
+  }
+
+  let currentBalance = Number(remainingCredits);
+  try {
+    const { data: freshProv } = await req.db
+      .from('providers')
+      .select('ai_credits')
+      .eq('id', req.provider.id)
+      .maybeSingle();
+    if (freshProv && freshProv.ai_credits !== undefined && freshProv.ai_credits !== null) {
+      currentBalance = Number(freshProv.ai_credits);
+    }
+  } catch {
+    // Gunakan snapshot req.provider.ai_credits
+  }
+
+  const nextCreditsBalance = Math.max(0, currentBalance - 1);
+  const { error: creditErr } = await req.db
+    .from('providers')
+    .update({ ai_credits: nextCreditsBalance, updated_at: new Date().toISOString() })
+    .eq('id', req.provider.id);
+
+  if (!creditErr) {
+    session.creditCharged = true;
+    req.provider.ai_credits = nextCreditsBalance;
+    try {
+      await req.db.from('ai_credit_ledger').insert({
+        provider_id: req.provider.id,
+        delta: -1,
+        balance_after: nextCreditsBalance,
+        reason: `Pemakaian 1 Sesi AI Co-Pilot (${session.patientInfo?.name || 'Pasien'})`,
+        reference_id: session.sessionId
+      });
+    } catch {
+      // Non-blocking jika tabel ledger belum dimigrasikan
+    }
+    return nextCreditsBalance;
+  }
+
+  return currentBalance;
+}
+
 /**
  * Memulai sesi wawancara klinis baru (dengan opsional data registrasi pasien, booking, & tanda vital)
  */
@@ -24,32 +122,22 @@ export async function startSession(req, res) {
     const providerId = req.provider?.id || null;
     const dbOpts = { db: req.db, providerId };
 
-    if (req.provider?.is_suspended === true) {
-      return res.status(403).json({
-        success: false,
-        message: 'Akun praktek Anda sedang disuspend oleh Admin Platform. Layanan AI Co-Pilot dinonaktifkan sementara.'
-      });
+    const creditBlock = getProviderCreditBlock(req);
+    if (creditBlock) {
+      return res.status(creditBlock.status).json(creditBlock.body);
     }
-
-    let remainingCredits = req.provider?.ai_credits;
-    if (req.provider && remainingCredits !== undefined && remainingCredits !== null) {
-      if (Number(remainingCredits) <= 0) {
-        return res.status(402).json({
-          success: false,
-          code: 'INSUFFICIENT_AI_CREDITS',
-          message:
-            'Saldo Kredit AI Co-Pilot Anda habis (0 kredit). Silakan ajukan top-up kredit di tab Kredit AI pada Dashboard Praktek.'
-        });
-      }
-    }
+    const remainingCredits = req.provider?.ai_credits;
 
     let booking = null;
     if (bookingId) {
-      const { data: bData } = await req.db
+      let bookingQuery = req.db
         .from('bookings')
         .select('*')
-        .eq('id', bookingId)
-        .maybeSingle();
+        .eq('id', bookingId);
+      if (providerId) {
+        bookingQuery = bookingQuery.eq('provider_id', providerId);
+      }
+      const { data: bData } = await bookingQuery.maybeSingle();
       booking = bData || null;
     }
 
@@ -141,7 +229,8 @@ export async function startSession(req, res) {
         confidenceScore: 10,
         currentHypotheses: []
       },
-      urgencyLevel: 'routine'
+      urgencyLevel: 'routine',
+      creditCharged: false
     };
 
     sessions.set(sessionId, sessionData);
@@ -149,32 +238,7 @@ export async function startSession(req, res) {
     // Sinkronisasi awal ke Supabase (await agar aman di Vercel Serverless)
     await syncSessionToSupabase(sessionData, dbOpts).catch(err => console.error('Supabase sync error on start:', err));
 
-    // Potong 1 Kredit AI untuk sesi ini (jika kolom ai_credits tersedia)
-    let nextCreditsBalance = remainingCredits ?? null;
-    if (req.provider && remainingCredits !== undefined && remainingCredits !== null) {
-      nextCreditsBalance = Math.max(0, Number(remainingCredits) - 1);
-      const { error: creditErr } = await req.db
-        .from('providers')
-        .update({ ai_credits: nextCreditsBalance, updated_at: new Date().toISOString() })
-        .eq('id', req.provider.id);
-
-      if (!creditErr) {
-        try {
-          await req.db
-            .from('ai_credit_ledger')
-            .insert({
-              provider_id: req.provider.id,
-              delta: -1,
-              balance_after: nextCreditsBalance,
-              reason: `Pemakaian 1 Sesi AI Co-Pilot (${activePatient?.name || 'Pasien'})`,
-              reference_id: sessionId
-            });
-        } catch {
-          // non-blocking if ledger table is not migrated
-        }
-      }
-    }
-
+    // Kredit TIDAK dipotong saat buka tab/startSession; baru dipotong 1x saat respons AI pertama berhasil.
     return res.json({
       success: true,
       sessionId,
@@ -182,13 +246,64 @@ export async function startSession(req, res) {
       greeting,
       patient: activePatient,
       vitalSigns: vitalSigns || null,
-      ai_credits_remaining: nextCreditsBalance,
+      ai_credits_remaining: remainingCredits ?? null,
       session: sessionData
     });
   } catch (error) {
     console.error('Error startSession:', error);
     return res.status(500).json({ success: false, message: error.message });
   }
+}
+
+function mapDbSessionToMemory(restored, fallbackProviderId = null) {
+  if (!restored) return null;
+  return {
+    sessionId: restored.id,
+    providerId: restored.provider_id || fallbackProviderId || null,
+    bookingId: restored.booking_id || null,
+    patientId: restored.patient_id || null,
+    patientInfo: restored.patients || null,
+    vitalSigns: restored.vital_signs || null,
+    createdAt: restored.created_at,
+    turn: restored.turn || 1,
+    isConcluded: Boolean(restored.is_concluded),
+    chiefComplaint: restored.chief_complaint || null,
+    history: restored.history || [],
+    liveAnalysis: {
+      identifiedSymptoms: restored.identified_symptoms || [],
+      redFlagDetected: restored.urgency_level === 'emergency',
+      redFlagDetails: null,
+      confidenceScore: restored.is_concluded ? 95 : 55,
+      currentHypotheses: restored.hypotheses || []
+    },
+    urgencyLevel: restored.urgency_level || 'routine',
+    soapReport: restored.soap_report || null,
+    isLocked: Boolean(restored.is_locked),
+    lockedAt: restored.locked_at || null,
+    lockedBy: restored.locked_by || null,
+    addendums: restored.addendums || [],
+    creditCharged: Boolean((restored.turn || 1) > 1 || restored.is_concluded || restored.soap_report)
+  };
+}
+
+async function resolveProviderSession(req, sessionId) {
+  let session = sessions.get(sessionId);
+  if (session && req.provider?.id && session.providerId && session.providerId !== req.provider.id) {
+    return null;
+  }
+
+  if (!session) {
+    const restored = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
+    if (restored) {
+      if (req.provider?.id && restored.provider_id && restored.provider_id !== req.provider.id) {
+        return null;
+      }
+      session = mapDbSessionToMemory(restored, req.provider?.id);
+      sessions.set(sessionId, session);
+    }
+  }
+
+  return session || null;
 }
 
 /**
@@ -202,41 +317,7 @@ export async function handleMessage(req, res) {
       return res.status(400).json({ success: false, message: 'SessionId wajib diisi.' });
     }
 
-    let session = sessions.get(sessionId);
-
-    // Jika sesi hilang dari memori (misal server direstart / serverless cold start), pulihkan dari Supabase pakai req.db
-    if (!session) {
-      const restored = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
-      if (restored) {
-        session = {
-          sessionId: restored.id,
-          providerId: restored.provider_id || req.provider?.id || null,
-          bookingId: restored.booking_id || null,
-          patientId: restored.patient_id || null,
-          patientInfo: restored.patients || null,
-          vitalSigns: restored.vital_signs || null,
-          createdAt: restored.created_at,
-          turn: restored.turn,
-          isConcluded: restored.is_concluded,
-          chiefComplaint: restored.chief_complaint,
-          history: restored.history || [],
-          liveAnalysis: {
-            identifiedSymptoms: restored.identified_symptoms || [],
-            redFlagDetected: false,
-            redFlagDetails: null,
-            confidenceScore: 50,
-            currentHypotheses: restored.hypotheses || []
-          },
-          urgencyLevel: restored.urgency_level || 'routine',
-          soapReport: restored.soap_report || null,
-          isLocked: Boolean(restored.is_locked),
-          lockedAt: restored.locked_at || null,
-          lockedBy: restored.locked_by || null,
-          addendums: restored.addendums || []
-        };
-        sessions.set(sessionId, session);
-      }
-    }
+    const session = await resolveProviderSession(req, sessionId);
 
     if (!session) {
       return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan atau sudah berakhir. Silakan mulai sesi baru.' });
@@ -248,6 +329,19 @@ export async function handleMessage(req, res) {
 
     if (!patientResponse || typeof patientResponse !== 'string' || patientResponse.trim() === '') {
       return res.status(400).json({ success: false, message: 'Respon pasien tidak boleh kosong.' });
+    }
+
+    const alreadyCharged = await isSessionAlreadyCharged(req, session);
+    if (!alreadyCharged) {
+      const creditBlock = getProviderCreditBlock(req);
+      if (creditBlock) {
+        return res.status(creditBlock.status).json(creditBlock.body);
+      }
+    } else if (req.provider?.is_suspended === true) {
+      return res.status(403).json({
+        success: false,
+        message: 'Akun praktek Anda sedang disuspend oleh Admin Platform.'
+      });
     }
 
     const cleanResponse = patientResponse.trim();
@@ -271,6 +365,8 @@ export async function handleMessage(req, res) {
       vitalSigns: session.vitalSigns
     });
 
+    const nextCreditsBalance = await chargeSessionCreditOnce(req, session);
+
     session.turn += 1;
     session.liveAnalysis = aiResult.liveAnalysis || session.liveAnalysis;
     session.urgencyLevel = aiResult.urgencyLevel || session.urgencyLevel;
@@ -293,7 +389,8 @@ export async function handleMessage(req, res) {
       questionRationale: aiResult.questionRationale || null,
       liveAnalysis: session.liveAnalysis,
       urgencyLevel: session.urgencyLevel,
-      isConcluded: session.isConcluded
+      isConcluded: session.isConcluded,
+      ai_credits_remaining: nextCreditsBalance
     });
   } catch (error) {
     console.error('Error handleMessage:', error);
@@ -312,32 +409,7 @@ export async function concludeSession(req, res) {
       return res.status(400).json({ success: false, message: 'SessionId wajib diisi.' });
     }
 
-    let session = sessions.get(sessionId);
-    if (!session) {
-      const restored = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
-      if (restored) {
-        session = {
-          sessionId: restored.id,
-          providerId: restored.provider_id || req.provider?.id || null,
-          bookingId: restored.booking_id || null,
-          patientId: restored.patient_id || null,
-          patientInfo: restored.patients || null,
-          vitalSigns: restored.vital_signs || null,
-          turn: restored.turn || 1,
-          urgencyLevel: restored.urgency_level || 'routine',
-          chiefComplaint: restored.chief_complaint || null,
-          history: restored.history || [],
-          liveAnalysis: {
-            identifiedSymptoms: restored.identified_symptoms || [],
-            currentHypotheses: restored.hypotheses || []
-          },
-          isLocked: Boolean(restored.is_locked),
-          lockedAt: restored.locked_at || null,
-          lockedBy: restored.locked_by || null,
-          addendums: restored.addendums || []
-        };
-      }
-    }
+    const session = await resolveProviderSession(req, sessionId);
 
     if (!session) {
       return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan.' });
@@ -350,6 +422,19 @@ export async function concludeSession(req, res) {
       });
     }
 
+    const alreadyCharged = await isSessionAlreadyCharged(req, session);
+    if (!alreadyCharged) {
+      const creditBlock = getProviderCreditBlock(req);
+      if (creditBlock) {
+        return res.status(creditBlock.status).json(creditBlock.body);
+      }
+    } else if (req.provider?.is_suspended === true) {
+      return res.status(403).json({
+        success: false,
+        message: 'Akun praktek Anda sedang disuspend oleh Admin Platform.'
+      });
+    }
+
     const therapyMode = req.body?.therapyMode === 'integrative' ? 'integrative' : 'adaptive';
 
     const soapReport = await generateSoapReport({
@@ -359,6 +444,8 @@ export async function concludeSession(req, res) {
       providerKind: req.provider?.provider_kind || null,
       therapyMode
     });
+
+    const nextCreditsBalance = await chargeSessionCreditOnce(req, session);
 
     session.isConcluded = true;
     session.soapReport = soapReport;
@@ -373,7 +460,8 @@ export async function concludeSession(req, res) {
       isLocked: Boolean(session.isLocked),
       lockedAt: session.lockedAt || null,
       lockedBy: session.lockedBy || null,
-      addendums: session.addendums || []
+      addendums: session.addendums || [],
+      ai_credits_remaining: nextCreditsBalance
     });
   } catch (error) {
     console.error('Error concludeSession:', error);
@@ -394,35 +482,19 @@ export async function lockSession(req, res) {
     const lockedAt = new Date().toISOString();
     const lockedBy = req.profile?.full_name || req.provider?.name || 'Tenaga Medis';
 
-    let session = sessions.get(sessionId);
-    if (!session) {
-      const restored = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
-      if (restored) {
-        session = {
-          sessionId: restored.id,
-          providerId: restored.provider_id || req.provider?.id || null,
-          bookingId: restored.booking_id || null,
-          patientId: restored.patient_id || null,
-          patientInfo: restored.patients || null,
-          vitalSigns: restored.vital_signs || null,
-          turn: restored.turn || 1,
-          urgencyLevel: restored.urgency_level || 'routine',
-          isConcluded: Boolean(restored.is_concluded),
-          chiefComplaint: restored.chief_complaint || null,
-          history: restored.history || [],
-          liveAnalysis: {
-            identifiedSymptoms: restored.identified_symptoms || [],
-            currentHypotheses: restored.hypotheses || []
-          },
-          soapReport: restored.soap_report || null,
-          addendums: restored.addendums || []
-        };
-        sessions.set(sessionId, session);
-      }
-    }
+    const session = await resolveProviderSession(req, sessionId);
 
     if (!session) {
       return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan.' });
+    }
+
+    if (session.isLocked) {
+      return res.json({
+        success: true,
+        isLocked: true,
+        lockedAt: session.lockedAt || lockedAt,
+        lockedBy: session.lockedBy || lockedBy
+      });
     }
 
     session.isLocked = true;
@@ -432,10 +504,14 @@ export async function lockSession(req, res) {
     await syncSessionToSupabase(session, { db: req.db });
 
     if (session.bookingId && session.soapReport?.assessment) {
+      const assessmentText =
+        typeof session.soapReport.assessment === 'string'
+          ? session.soapReport.assessment
+          : session.soapReport.assessment?.diagnosisKerja || JSON.stringify(session.soapReport.assessment);
       await req.db
         .from('bookings')
         .update({
-          notes: `Diagnosa/Asesmen: ${session.soapReport.assessment}`,
+          notes: `Diagnosa/Asesmen: ${assessmentText}`,
           updated_at: lockedAt
         })
         .eq('id', session.bookingId)
@@ -464,35 +540,7 @@ export async function addSessionAddendum(req, res) {
       return res.status(400).json({ success: false, message: 'SessionId dan isi catatan addendum wajib diisi.' });
     }
 
-    let session = sessions.get(sessionId);
-    if (!session) {
-      const restored = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
-      if (restored) {
-        session = {
-          sessionId: restored.id,
-          providerId: restored.provider_id || req.provider?.id || null,
-          bookingId: restored.booking_id || null,
-          patientId: restored.patient_id || null,
-          patientInfo: restored.patients || null,
-          vitalSigns: restored.vital_signs || null,
-          turn: restored.turn || 1,
-          urgencyLevel: restored.urgency_level || 'routine',
-          isConcluded: Boolean(restored.is_concluded),
-          chiefComplaint: restored.chief_complaint || null,
-          history: restored.history || [],
-          liveAnalysis: {
-            identifiedSymptoms: restored.identified_symptoms || [],
-            currentHypotheses: restored.hypotheses || []
-          },
-          soapReport: restored.soap_report || null,
-          isLocked: Boolean(restored.is_locked),
-          lockedAt: restored.locked_at || null,
-          lockedBy: restored.locked_by || null,
-          addendums: restored.addendums || []
-        };
-        sessions.set(sessionId, session);
-      }
-    }
+    const session = await resolveProviderSession(req, sessionId);
 
     if (!session) {
       return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan.' });
@@ -539,11 +587,7 @@ export async function getHistory(req, res) {
 export async function getSession(req, res) {
   try {
     const { sessionId } = req.params;
-    let session = sessions.get(sessionId);
-
-    if (!session) {
-      session = await fetchSessionDetailFromSupabase(sessionId, { db: req.db });
-    }
+    const session = await resolveProviderSession(req, sessionId);
 
     if (!session) {
       return res.status(404).json({ success: false, message: 'Sesi tidak ditemukan.' });

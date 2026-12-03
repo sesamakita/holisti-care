@@ -85,3 +85,17 @@ export function formatRegencyDisplay(city, fallbackDistrict = '') {
   if (!raw) return '-';
   return raw.replace(/^(kabupaten|kab\.?)\s+/i, '').trim();
 }
+
+export function formatClinicalText(value, fallback = '-') {
+  if (value === null || value === undefined || value === '') return fallback;
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) return value.map((v) => formatClinicalText(v, '')).filter(Boolean).join(', ') || fallback;
+  if (typeof value === 'object') {
+    if (value.diagnosisKerja) return String(value.diagnosisKerja);
+    return Object.entries(value)
+      .map(([k, v]) => `${k}: ${formatClinicalText(v, '')}`)
+      .filter(Boolean)
+      .join(' • ') || fallback;
+  }
+  return String(value);
+}

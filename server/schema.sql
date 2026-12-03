@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS public.providers (
     str_doc_url TEXT,
     sip_doc_url TEXT,
     verification_note TEXT,
-    ai_credits INTEGER NOT NULL DEFAULT 10,
+    ai_credits INTEGER NOT NULL DEFAULT 5,
     is_suspended BOOLEAN NOT NULL DEFAULT false,
     suspended_reason TEXT,
     is_active BOOLEAN DEFAULT true,
@@ -83,7 +83,8 @@ ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAM
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS str_doc_url TEXT;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS sip_doc_url TEXT;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS verification_note TEXT;
-ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS ai_credits INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS ai_credits INTEGER NOT NULL DEFAULT 5;
+ALTER TABLE public.providers ALTER COLUMN ai_credits SET DEFAULT 5;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS is_suspended BOOLEAN NOT NULL DEFAULT false;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
 
@@ -277,17 +278,20 @@ INSERT INTO public.platform_settings (key, value)
 VALUES (
   'ai_credit_pricing',
   '{
-    "custom_unit_price": 500,
-    "min_custom_credits": 10,
+    "custom_unit_price": 5000,
+    "min_custom_credits": 5,
     "payment_instructions": "Transfer ke Rekening Platform / Scan QRIS lalu tuliskan berita/nomor referensi transfer saat mengajukan top-up.",
     "packages": [
-      {"id": "starter", "name": "Starter 50", "credits": 50, "price": 25000, "badge": "Pemula"},
-      {"id": "praktek", "name": "Praktek 150", "credits": 150, "price": 60000, "badge": "Hemat 20%"},
-      {"id": "klinik", "name": "Klinik 500", "credits": 500, "price": 150000, "badge": "Terlaris • Hemat 40%"}
+      {"id": "starter", "name": "Starter 20", "credits": 20, "price": 95000, "badge": "Pemula"},
+      {"id": "praktek", "name": "Praktek 50", "credits": 50, "price": 225000, "badge": "Hemat 10%"},
+      {"id": "klinik", "name": "Klinik 150", "credits": 150, "price": 600000, "badge": "Terlaris • Hemat 20%"}
     ]
   }'::jsonb
 )
-ON CONFLICT (key) DO NOTHING;
+ON CONFLICT (key) DO UPDATE
+SET value = EXCLUDED.value,
+    updated_at = timezone('utc'::text, now())
+WHERE COALESCE((public.platform_settings.value->>'custom_unit_price')::integer, 500) = 500;
 
 INSERT INTO public.platform_settings (key, value)
 VALUES (

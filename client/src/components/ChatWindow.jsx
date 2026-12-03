@@ -1,7 +1,16 @@
 import React, { useEffect, useRef } from 'react';
-import { Stethoscope, User, HelpCircle, Loader2, HeartPulse, ShieldAlert } from 'lucide-react';
+import { Stethoscope, User, HelpCircle, Loader2, RotateCcw, Coins } from 'lucide-react';
 
-export default function ChatWindow({ messages, isLoading, activePatient, vitalSigns }) {
+export default function ChatWindow({
+  messages,
+  isLoading,
+  activePatient,
+  vitalSigns,
+  hasSession = true,
+  aiCredits = null,
+  onStartNew = null,
+  onGoToCredits = null
+}) {
   const scrollEndRef = useRef(null);
 
   useEffect(() => {
@@ -39,6 +48,51 @@ export default function ChatWindow({ messages, isLoading, activePatient, vitalSi
                   {vitalSigns.systolic}/{vitalSigns.diastolic} <span className="text-[10px] font-normal text-slate-500">mmHg</span>
                 </span>
               </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!isLoading && messages.length === 0 && (
+        <div className="my-auto py-12 px-4 text-center max-w-md mx-auto space-y-3 border border-dashed border-slate-300 bg-slate-50/70">
+          <div className="w-11 h-11 bg-emerald-50 border border-emerald-300 text-emerald-700 flex items-center justify-center mx-auto">
+            <Stethoscope className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <h3 className="text-sm font-extrabold text-slate-900">
+              {aiCredits !== null && Number(aiCredits) <= 0
+                ? 'Saldo Kredit AI Habis (0 Kredit)'
+                : hasSession
+                  ? 'Sesi Wawancara Siap'
+                  : 'Sesi Co-Pilot Belum Aktif'}
+            </h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {aiCredits !== null && Number(aiCredits) <= 0
+                ? 'Isi ulang paket kredit atau tukarkan kode voucher di tab Kredit AI untuk mulai menggunakan Clinical Co-Pilot.'
+                : 'Klik tombol Sesi Baru untuk memilih pasien atau memulai anamnesis klinis terpimpin.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {aiCredits !== null && Number(aiCredits) <= 0 && onGoToCredits ? (
+              <button
+                type="button"
+                onClick={onGoToCredits}
+                className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>Isi Kredit AI</span>
+              </button>
+            ) : (
+              onStartNew && (
+                <button
+                  type="button"
+                  onClick={onStartNew}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Mulai Sesi Baru</span>
+                </button>
+              )
             )}
           </div>
         </div>

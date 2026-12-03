@@ -8,7 +8,8 @@ export default function LiveSummaryPanel({
   onConclude,
   loadingConclude,
   therapyMode = 'adaptive',
-  onChangeTherapyMode
+  onChangeTherapyMode,
+  hasSession = true
 }) {
   const {
     identifiedSymptoms = [],
@@ -118,7 +119,7 @@ export default function LiveSummaryPanel({
                   <div className="w-full bg-slate-200 h-1.5 rounded-none overflow-hidden mb-1.5">
                     <div
                       className="bg-blue-600 h-full rounded-none transition-all duration-500"
-                      style={{ width: `${item.probability}%` }}
+                      style={{ width: `${Math.min(100, Math.max(0, Number(item.probability) || 0))}%` }}
                     ></div>
                   </div>
                   {item.reasoning && (
@@ -172,8 +173,8 @@ export default function LiveSummaryPanel({
 
         <button
           onClick={onConclude}
-          disabled={loadingConclude}
-          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-none text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50"
+          disabled={loadingConclude || !hasSession}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-none text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <FileText className="w-4 h-4" />
           <span>{loadingConclude ? 'Menyusun Resume SOAP...' : 'Buat Resume Medis (SOAP)'}</span>

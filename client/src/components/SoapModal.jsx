@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X, Copy, Check, Printer, FileText, Pill, Activity,
   Sparkles, Leaf, ShieldAlert, AlertCircle, Stethoscope,
   CalendarCheck, MapPin, Eye, EyeOff, Lock, Receipt, MessageSquarePlus
 } from 'lucide-react';
 import BodyMapVisualizer from './BodyMapVisualizer.jsx';
+import { formatClinicalText } from '../utils/holisticareHelpers';
 
 export default function SoapModal({
   isOpen,
@@ -27,12 +28,30 @@ export default function SoapModal({
   const [addendumText, setAddendumText] = useState('');
   const [submittingLock, setSubmittingLock] = useState(false);
   const [submittingAddendum, setSubmittingAddendum] = useState(false);
+  const [modalError, setModalError] = useState(null);
+
+  useEffect(() => {
+    if (isOpen && soapReport) {
+      document.body.classList.add('printing-soap');
+      setActiveTab('all');
+      setModalError(null);
+    } else {
+      document.body.classList.remove('printing-soap');
+    }
+    return () => document.body.classList.remove('printing-soap');
+  }, [isOpen, soapReport]);
 
   if (!isOpen || !soapReport) return null;
 
   const plan = soapReport.plan || {};
   const integratif = plan.terapiIntegratif;
   const patientSummary = soapReport.patientSummary || null;
+  const hasFarmasi = Boolean(integratif?.farmasi);
+  const hasBekam = Boolean(integratif?.bekam);
+  const hasAkupunktur = Boolean(integratif?.akupunktur);
+  const hasHerbal = Boolean(integratif?.herbal);
+  const availablePillarCount = [hasFarmasi, hasBekam, hasAkupunktur, hasHerbal].filter(Boolean).length;
+  const isIntegrativeFull = availablePillarCount >= 3;
 
   const handleCopyPatientSummary = () => {
     if (!patientSummary) return;
@@ -55,9 +74,12 @@ export default function SoapModal({
     if (!window.confirm('Kunci & tandatangani rekam medis SOAP ini? Setelah dikunci, isi utama SOAP tidak dapat diubah lagi.')) {
       return;
     }
+    setModalError(null);
     setSubmittingLock(true);
     try {
       await onLockSession();
+    } catch (err) {
+      setModalError(err?.message || 'Gagal mengunci rekam medis SOAP.');
     } finally {
       setSubmittingLock(false);
     }
@@ -66,10 +88,13 @@ export default function SoapModal({
   const handleAddendumSubmit = async (e) => {
     e.preventDefault();
     if (!onAddAddendum || !addendumText.trim()) return;
+    setModalError(null);
     setSubmittingAddendum(true);
     try {
       await onAddAddendum(addendumText.trim());
       setAddendumText('');
+    } catch (err) {
+      setModalError(err?.message || 'Gagal menambahkan catatan addendum.');
     } finally {
       setSubmittingAddendum(false);
     }
@@ -77,23 +102,23 @@ export default function SoapModal({
 
   const handleCopy = () => {
     let text = `
-REKAM MEDIS RESUME KLINIS (DOKTER AI)
-=====================================
+REKAM MEDIS RESUME KLINIS (HOLISTICARE AI)
+==========================================
 [S] SUBJECTIVE:
-${soapReport.subjective || '-'}
+${formatClinicalText(soapReport.subjective)}
 
 [O] OBJECTIVE:
-${soapReport.objective || '-'}
+${formatClinicalText(soapReport.objective)}
 
 [A] ASSESSMENT:
-${soapReport.assessment || '-'}
+${formatClinicalText(soapReport.assessment)}
 
-[P] PLAN & TERAPI INTEGRATIF:
-- Pemeriksaan Penunjang: ${plan.diagnostik || '-'}
-`;
+[P] PLAN & TATALAKSANA (${isIntegrativeFull ? '4-PILAR INTEGRATIF' : 'SESUAI PROFESI'}):
+- Pemeriksaan Penunjang: ${formatClinicalText(plan.diagnostik)}
+${plan.terapiAwal ? `- Terapi Awal: ${formatClinicalText(plan.terapiAwal)}\n` : ''}${plan.asuhanProfesi ? `- Asuhan Profesi: ${formatClinicalText(plan.asuhanProfesi)}\n` : ''}`;
 
     if (plan.keamananInteraksi) {
-      text += `\n⚠️ ATURAN KEAMANAN & INTERAKSI OBAT-HERBAL:\n${plan.keamananInteraksi}\n`;
+      text += `\n⚠️ ATURAN KEAMANAN & INTERAKSI:\n${formatClinicalText(plan.keamananInteraksi)}\n`;
     }
 
     if (integratif) {
@@ -128,18 +153,23 @@ ${soapReport.assessment || '-'}
         if (integratif.herbal.suplemenTambahan) text += `  Suplemen: ${integratif.herbal.suplemenTambahan}\n`;
         if (integratif.herbal.pantangan) text += `  Pantangan: ${integratif.herbal.pantangan}\n`;
       }
-    } else {
-      text += `- Terapi Awal: ${plan.terapiAwal || '-'}\n`;
     }
 
     text += `
-- Edukasi Pasien: ${plan.edukasiPasien || '-'}
-- Kriteria Rujukan: ${plan.kriteriaRujukan || '-'}
-=====================================
-Waktu Resume: ${new Date().toLocaleString('id-ID')}
-    `.trim();
+- Edukasi Pasien: ${formatClinicalText(plan.edukasiPasien)}
+- Kriteria Rujukan: ${formatClinicalText(plan.kriteriaRujukan)}`;
 
-    navigator.clipboard.writeText(text);
+    if (patientSummary) {
+      text += `\n\nRINGKASAN UNTUK PASIEN:\n${formatClinicalText(patientSummary.ringkasan)}`;
+      if (patientSummary.tandaWaspada) {
+        text += `\nTanda Waspada (IGD): ${formatClinicalText(patientSummary.tandaWaspada)}`;
+      }
+    }
+
+    text += `\n==========================================
+Waktu Resume: ${new Date().toLocaleString('id-ID')}`.trim();
+
+    navigator.clipboard?.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -149,27 +179,36 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 md:p-4 overflow-y-auto">
-      <div className="bg-white rounded-none shadow-2xl w-full max-w-4xl overflow-hidden border border-slate-200 my-6 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 md:p-4 overflow-y-auto print:static print:bg-white print:p-0">
+      <div
+        id="holisticare-print-soap"
+        className="bg-white rounded-none shadow-2xl w-full max-w-4xl overflow-hidden border border-slate-200 my-6 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[92vh] print:max-h-none print:overflow-visible print:my-0 print:border-0 print:shadow-none"
+      >
         
         {/* Header Modal */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/90 shrink-0">
+        <div className="flex flex-wrap items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/90 shrink-0 gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-none bg-blue-600 text-white flex items-center justify-center shadow-xs">
+            <div className="w-9 h-9 rounded-none bg-blue-600 text-white flex items-center justify-center shadow-xs no-print-in-soap">
               <Stethoscope className="w-5 h-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-slate-800">Resume Klinis & Terapi Integratif</h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base font-bold text-slate-800">
+                  {isIntegrativeFull ? 'Resume Klinis & Terapi Integratif' : 'Resume Klinis & Asuhan Profesi'}
+                </h2>
                 <span className="px-2 py-0.5 text-[10px] font-bold bg-blue-100 text-blue-700 rounded-none border border-blue-200 uppercase tracking-wider">
-                  SOAP 4-Pilar
+                  {isIntegrativeFull ? 'SOAP 4-Pilar' : 'SOAP Adaptif'}
                 </span>
               </div>
-              <p className="text-xs text-slate-500">Evaluasi Anamnesis Terpadu (Farmasi, Bekam, Akupunktur, Herbal)</p>
+              <p className="text-xs text-slate-500">
+                {isIntegrativeFull
+                  ? 'Evaluasi Anamnesis Terpadu (Farmasi, Bekam, Akupunktur, Herbal)'
+                  : 'Evaluasi Anamnesis & Rencana Tatalaksana Sesuai Kewenangan Profesi'}
+              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 no-print-in-soap">
             {sessionId && onLockSession && (
               isLocked ? (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
@@ -218,14 +257,26 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
 
         {/* Content Body */}
         <div className="p-6 space-y-5 text-sm overflow-y-auto print:max-h-none print:overflow-visible">
-          
+          {modalError && (
+            <div className="p-3 bg-rose-50 border border-rose-300 text-xs text-rose-800 flex items-center justify-between gap-2 no-print-in-soap">
+              <span>{modalError}</span>
+              <button
+                type="button"
+                onClick={() => setModalError(null)}
+                className="text-rose-700 font-bold uppercase text-[11px] cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
+
           {/* [S] Subjective */}
           <div className="p-4 rounded-none bg-slate-50 border border-slate-200/80 shadow-2xs">
             <div className="flex items-center gap-2 font-bold text-blue-700 text-xs uppercase tracking-wider mb-2">
               <span className="w-5 h-5 rounded-none bg-blue-100 flex items-center justify-center text-blue-700 font-black">S</span>
               Subjective (Keluhan Utama & Riwayat Pasien)
             </div>
-            <p className="text-slate-700 leading-relaxed whitespace-pre-wrap">{soapReport.subjective}</p>
+            <p className="text-slate-700 leading-relaxed whitespace-pre-wrap">{formatClinicalText(soapReport.subjective)}</p>
           </div>
 
           {/* [O] Objective */}
@@ -234,7 +285,7 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
               <span className="w-5 h-5 rounded-none bg-indigo-100 flex items-center justify-center text-indigo-700 font-black">O</span>
               Objective (Temuan Klinis & Rekomendasi Pemeriksaan Fisik)
             </div>
-            <p className="text-slate-700 leading-relaxed whitespace-pre-wrap">{soapReport.objective}</p>
+            <p className="text-slate-700 leading-relaxed whitespace-pre-wrap">{formatClinicalText(soapReport.objective)}</p>
           </div>
 
           {/* [A] Assessment */}
@@ -243,18 +294,10 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
               <span className="w-5 h-5 rounded-none bg-emerald-200 flex items-center justify-center text-emerald-900 font-black">A</span>
               Assessment (Diagnosis Kerja & Diferensial Diagnosis)
             </div>
-            <p className="text-slate-800 leading-relaxed whitespace-pre-wrap font-medium">{soapReport.assessment}</p>
+            <p className="text-slate-800 leading-relaxed whitespace-pre-wrap font-medium">{formatClinicalText(soapReport.assessment)}</p>
           </div>
 
           {/* [P] PLAN - ADAPTIF / 4 PILAR */}
-          {(() => {
-            const hasFarmasi = Boolean(integratif?.farmasi);
-            const hasBekam = Boolean(integratif?.bekam);
-            const hasAkupunktur = Boolean(integratif?.akupunktur);
-            const hasHerbal = Boolean(integratif?.herbal);
-            const availablePillarCount = [hasFarmasi, hasBekam, hasAkupunktur, hasHerbal].filter(Boolean).length;
-
-            return (
           <div className="p-4 rounded-none bg-slate-50/90 border border-slate-200 space-y-4 shadow-2xs">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2 font-bold text-amber-800 text-xs uppercase tracking-wider">
@@ -325,8 +368,17 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
                 <FileText className="w-3.5 h-3.5 text-blue-600" />
                 Pemeriksaan Penunjang (Laboratorium / Radiologi Disarankan):
               </span>
-              <p className="text-slate-600 text-xs leading-relaxed">{plan.diagnostik || '-'}</p>
+              <p className="text-slate-600 text-xs leading-relaxed">{formatClinicalText(plan.diagnostik)}</p>
             </div>
+
+            {plan.terapiAwal && (
+              <div className="bg-white p-3.5 rounded-none border border-slate-200">
+                <span className="font-bold text-slate-800 block mb-1 text-xs">
+                  Tatalaksana / Terapi Awal Disarankan:
+                </span>
+                <p className="text-slate-600 text-xs leading-relaxed">{formatClinicalText(plan.terapiAwal)}</p>
+              </div>
+            )}
 
             {/* Alert Interaksi & Keamanan Obat-Herbal */}
             {plan.keamananInteraksi && (
@@ -334,7 +386,7 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
                 <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                 <div>
                   <span className="font-bold block text-amber-950 mb-0.5">⚠️ Rambu Keselamatan & Aturan Interaksi Obat-Herbal:</span>
-                  <p className="leading-relaxed">{plan.keamananInteraksi}</p>
+                  <p className="leading-relaxed">{formatClinicalText(plan.keamananInteraksi)}</p>
                 </div>
               </div>
             )}
@@ -550,15 +602,15 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
                   <CalendarCheck className="w-3.5 h-3.5 text-emerald-600" />
                   Edukasi & Gaya Hidup Pasien
                 </span>
-                <p className="text-slate-600 leading-relaxed">{plan.edukasiPasien || '-'}</p>
+                <p className="text-slate-600 leading-relaxed">{formatClinicalText(plan.edukasiPasien)}</p>
               </div>
 
-              <div className="bg-white p-3 rounded-none border border-rose-200 bg-rose-50/30">
+              <div className="p-3 rounded-none border border-rose-200 bg-rose-50/40">
                 <span className="font-bold text-rose-800 block mb-1 flex items-center gap-1.5">
                   <AlertCircle className="w-3.5 h-3.5 text-rose-600" />
                   Kriteria Rujukan & Red Flags (Kapan ke IGD)
                 </span>
-                <p className="text-rose-900 leading-relaxed">{plan.kriteriaRujukan || '-'}</p>
+                <p className="text-rose-900 leading-relaxed">{formatClinicalText(plan.kriteriaRujukan)}</p>
               </div>
             </div>
 
@@ -567,7 +619,7 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
                 <span className="font-bold uppercase tracking-wider text-teal-800 block">
                   Asuhan Khusus Profesi Pemeriksa
                 </span>
-                <p className="text-slate-700 leading-relaxed">{plan.asuhanProfesi}</p>
+                <p className="text-slate-700 leading-relaxed">{formatClinicalText(plan.asuhanProfesi)}</p>
               </div>
             )}
 
@@ -637,7 +689,7 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
                 )}
 
                 {isLocked && onAddAddendum && (
-                  <form onSubmit={handleAddendumSubmit} className="flex gap-2">
+                  <form onSubmit={handleAddendumSubmit} className="flex gap-2 no-print-in-soap">
                     <input
                       type="text"
                       value={addendumText}
@@ -659,12 +711,10 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
             )}
 
           </div>
-            );
-          })()}
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 shrink-0">
+        <div className="px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 shrink-0 no-print-in-soap">
           <span>* Resume kedokteran integratif ini merupakan asisten klinis AI. Verifikasi dan keputusan medis final tetap dilakukan oleh dokter / tenaga kesehatan berwenang.</span>
           <div className="flex items-center gap-2 shrink-0">
             {bookingId && onCompleteAndInvoice && (

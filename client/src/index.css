@@ -78,4 +78,27 @@
   body.printing-receipt .no-print-in-receipt {
     display: none !important;
   }
+
+  body.printing-soap * {
+    visibility: hidden !important;
+  }
+  body.printing-soap #holisticare-print-soap,
+  body.printing-soap #holisticare-print-soap * {
+    visibility: visible !important;
+  }
+  body.printing-soap #holisticare-print-soap {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+  body.printing-soap .no-print-in-soap {
+    display: none !important;
+  }
 }

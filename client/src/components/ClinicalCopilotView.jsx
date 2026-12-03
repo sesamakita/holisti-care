@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import ChatWindow from './ChatWindow';
 import MessageInput from './MessageInput';
 import LiveSummaryPanel from './LiveSummaryPanel';
@@ -55,7 +55,8 @@ export default function ClinicalCopilotView({
   onClearPendingBooking,
   onCompleteBookingAndInvoice,
   initialCredits = null,
-  onGoToCredits
+  onGoToCredits,
+  onCreditsChanged
 }) {
   const [sessionId, setSessionId] = useState(null);
   const [activeBookingId, setActiveBookingId] = useState(null);
@@ -90,18 +91,27 @@ export default function ClinicalCopilotView({
   const [soapReport, setSoapReport] = useState(null);
   const [therapyMode, setTherapyMode] = useState('adaptive'); // 'adaptive' | 'integrative'
   const [aiCredits, setAiCredits] = useState(initialCredits);
+  const didAutoInitRef = useRef(false);
 
   // Mobile/Tablet view switcher: 'chat' | 'panel'
   const [mobilePane, setMobilePane] = useState('chat');
+
+  const syncCreditsBalance = useCallback(
+    (nextBalance) => {
+      if (nextBalance !== undefined && nextBalance !== null) {
+        setAiCredits(nextBalance);
+        if (onCreditsChanged) onCreditsChanged(nextBalance);
+      }
+    },
+    [onCreditsChanged]
+  );
 
   const initNewSession = useCallback(async (triageData = {}) => {
     try {
       setErrorMessage(null);
       setIsLoading(true);
       const res = await apiStartSession(triageData);
-      if (res.ai_credits_remaining !== undefined && res.ai_credits_remaining !== null) {
-        setAiCredits(res.ai_credits_remaining);
-      }
+      syncCreditsBalance(res.ai_credits_remaining);
       setSessionId(res.sessionId);
       setActiveBookingId(triageData.bookingId || res.session?.bookingId || null);
       setSessionTurn(res.turn);
@@ -135,10 +145,11 @@ export default function ClinicalCopilotView({
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [syncCreditsBalance]);
 
   useEffect(() => {
     if (pendingBooking) {
+      didAutoInitRef.current = true;
       initNewSession({
         bookingId: pendingBooking.id,
         patientId: pendingBooking.patient_id || undefined,
@@ -152,7 +163,8 @@ export default function ClinicalCopilotView({
             }
       });
       if (onClearPendingBooking) onClearPendingBooking();
-    } else if (!sessionId) {
+    } else if (!sessionId && !didAutoInitRef.current) {
+      didAutoInitRef.current = true;
       initNewSession();
     }
   }, [pendingBooking, onClearPendingBooking, sessionId, initNewSession]);
@@ -167,6 +179,7 @@ export default function ClinicalCopilotView({
 
     try {
       const res = await apiSendMessage(sessionId, text);
+      syncCreditsBalance(res.ai_credits_remaining);
       setSessionTurn(res.turn);
       if (res.liveAnalysis) setLiveAnalysis(res.liveAnalysis);
       if (res.urgencyLevel) setUrgencyLevel(res.urgencyLevel);
@@ -199,6 +212,7 @@ export default function ClinicalCopilotView({
 
     try {
       const res = await apiConcludeSession(sessionId, therapyMode);
+      syncCreditsBalance(res.ai_credits_remaining);
       setSoapReport(res.soapReport);
       setIsLocked(Boolean(res.isLocked));
       setLockedAt(res.lockedAt || null);
@@ -223,6 +237,7 @@ export default function ClinicalCopilotView({
       setLockedBy(res.lockedBy || null);
     } catch (err) {
       setErrorMessage(err.message);
+      throw err;
     }
   };
 
@@ -233,6 +248,7 @@ export default function ClinicalCopilotView({
       setAddendums(res.addendums || []);
     } catch (err) {
       setErrorMessage(err.message);
+      throw err;
     }
   };
 
@@ -263,14 +279,12 @@ export default function ClinicalCopilotView({
         setMessages(session.history || []);
         setLiveAnalysis({
           identifiedSymptoms: session.identified_symptoms || session.liveAnalysis?.identifiedSymptoms || [],
-          redFlagDetected: false,
+          redFlagDetected: (session.urgency_level || session.urgencyLevel) === 'emergency',
           redFlagDetails: null,
-          confidenceScore: 70,
+          confidenceScore: session.is_concluded || session.isConcluded ? 95 : 55,
           currentHypotheses: session.hypotheses || session.liveAnalysis?.currentHypotheses || []
         });
-        if (session.soap_report || session.soapReport) {
-          setSoapReport(session.soap_report || session.soapReport);
-        }
+        setSoapReport(session.soap_report || session.soapReport || null);
         setIsHistoryOpen(false);
       }
     } catch (err) {
@@ -369,7 +383,18 @@ export default function ClinicalCopilotView({
               </h2>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {aiCredits !== null && (
+              <button
+                type="button"
+                onClick={onGoToCredits}
+                className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-mono font-bold bg-indigo-50 border border-indigo-200 text-indigo-900 cursor-pointer"
+                title="Klik untuk isi ulang kredit AI"
+              >
+                <Coins className="w-3 h-3 text-indigo-700" />
+                <span>{aiCredits} Kredit</span>
+              </button>
+            )}
             <UrgencyBadge urgencyLevel={urgencyLevel} />
             <span className="px-2 py-1 text-[10px] font-mono font-bold bg-white border border-slate-300 text-slate-800">
               #{sessionTurn}
@@ -507,10 +532,15 @@ export default function ClinicalCopilotView({
             isLoading={isLoading}
             activePatient={activePatient}
             vitalSigns={vitalSigns}
+            hasSession={Boolean(sessionId)}
+            aiCredits={aiCredits}
+            onStartNew={() => setIsTriageOpen(true)}
+            onGoToCredits={onGoToCredits}
           />
           <MessageInput
             onSendMessage={handleSendMessage}
-            disabled={isLoading || loadingConclude}
+            disabled={isLoading || loadingConclude || !sessionId}
+            hasSession={Boolean(sessionId)}
           />
         </section>
 
@@ -524,6 +554,7 @@ export default function ClinicalCopilotView({
             loadingConclude={loadingConclude}
             therapyMode={therapyMode}
             onChangeTherapyMode={setTherapyMode}
+            hasSession={Boolean(sessionId)}
           />
         </div>
       </main>

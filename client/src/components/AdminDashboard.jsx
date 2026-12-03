@@ -828,32 +828,32 @@ export default function AdminDashboard() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block swiss-label mb-1">Harga Custom / Kredit (Rp)</label>
-                  <input
-                    type="number"
-                    min={50}
-                    value={pricingForm.custom_unit_price ?? 500}
-                    onChange={(e) =>
-                      setPricingForm({ ...pricingForm, custom_unit_price: Number(e.target.value) || 0 })
-                    }
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
-                  />
-                </div>
-                <div>
-                  <label className="block swiss-label mb-1">Minimal Pilih Sendiri</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={pricingForm.min_custom_credits ?? 10}
-                    onChange={(e) =>
-                      setPricingForm({ ...pricingForm, min_custom_credits: Number(e.target.value) || 1 })
-                    }
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
-                  />
-                </div>
-              </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block swiss-label mb-1">Harga Custom / Kredit (Rp)</label>
+                      <input
+                        type="number"
+                        min={100}
+                        value={pricingForm.custom_unit_price ?? 5000}
+                        onChange={(e) =>
+                          setPricingForm({ ...pricingForm, custom_unit_price: Number(e.target.value) || 0 })
+                        }
+                        className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block swiss-label mb-1">Minimal Pilih Sendiri</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={pricingForm.min_custom_credits ?? 5}
+                        onChange={(e) =>
+                          setPricingForm({ ...pricingForm, min_custom_credits: Number(e.target.value) || 1 })
+                        }
+                        className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                      />
+                    </div>
+                  </div>
 
               <div>
                 <label className="block swiss-label mb-1">Instruksi Pembayaran Top-Up</label>

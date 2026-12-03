@@ -995,16 +995,16 @@ export default function ProviderDashboard({
         ).toFixed(1)
       : null;
 
-  const creditBalance = creditInfo?.ai_credits ?? provider?.ai_credits ?? 10;
+  const creditBalance = creditInfo?.ai_credits ?? provider?.ai_credits ?? 5;
   const creditPricing = creditInfo?.pricing || {
-    custom_unit_price: 500,
-    min_custom_credits: 10,
+    custom_unit_price: 5000,
+    min_custom_credits: 5,
     payment_instructions:
       'Transfer ke rekening platform atau QRIS resmi HolistiCare, lalu cantumkan kode referensi transfer.',
     packages: [
-      { id: 'starter', name: 'Starter 50', credits: 50, price: 25000, badge: 'Pemula' },
-      { id: 'praktek', name: 'Praktek 150', credits: 150, price: 60000, badge: 'Hemat 20%' },
-      { id: 'klinik', name: 'Klinik 500', credits: 500, price: 150000, badge: 'Terlaris • Hemat 40%' }
+      { id: 'starter', name: 'Starter 20', credits: 20, price: 95000, badge: 'Pemula' },
+      { id: 'praktek', name: 'Praktek 50', credits: 50, price: 225000, badge: 'Hemat 10%' },
+      { id: 'klinik', name: 'Klinik 150', credits: 150, price: 600000, badge: 'Terlaris • Hemat 20%' }
     ]
   };
 
@@ -2389,13 +2389,13 @@ export default function ProviderDashboard({
                   <p className="font-mono text-lg font-extrabold text-slate-900 mt-1">
                     {formatRupiah(
                       Math.max(
-                        creditPricing.min_custom_credits || 10,
+                        creditPricing.min_custom_credits || 5,
                         parseInt(customCreditsQty, 10) || 0
-                      ) * (creditPricing.custom_unit_price || 500)
+                      ) * (creditPricing.custom_unit_price || 5000)
                     )}
                   </p>
                   <p className="text-[11px] font-mono text-slate-500">
-                    Min {creditPricing.min_custom_credits || 10} kredit • {formatRupiah(creditPricing.custom_unit_price || 500)}/kredit
+                    Min {creditPricing.min_custom_credits || 5} kredit • {formatRupiah(creditPricing.custom_unit_price || 5000)}/kredit
                   </p>
                 </button>
               </div>
@@ -2404,11 +2404,11 @@ export default function ProviderDashboard({
                 <div className="p-3 bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
                   <div>
                     <label className="block swiss-label mb-1">
-                      Jumlah Kredit (Min {creditPricing.min_custom_credits || 10})
+                      Jumlah Kredit (Min {creditPricing.min_custom_credits || 5})
                     </label>
                     <input
                       type="number"
-                      min={creditPricing.min_custom_credits || 10}
+                      min={creditPricing.min_custom_credits || 5}
                       max={10000}
                       required
                       value={customCreditsQty}
@@ -2420,7 +2420,7 @@ export default function ProviderDashboard({
                     <span className="swiss-label block">Estimasi Total Bayar</span>
                     <span className="text-lg font-extrabold font-mono text-emerald-700">
                       {formatRupiah(
-                        (parseInt(customCreditsQty, 10) || 0) * (creditPricing.custom_unit_price || 500)
+                        (parseInt(customCreditsQty, 10) || 0) * (creditPricing.custom_unit_price || 5000)
                       )}
                     </span>
                   </div>

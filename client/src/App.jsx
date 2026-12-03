@@ -102,6 +102,16 @@ export default function App() {
     });
   };
 
+  const handleProviderCreditsChanged = useCallback((nextCredits) => {
+    if (nextCredits === undefined || nextCredits === null) return;
+    setAuth((prev) => {
+      if (!prev?.provider) return prev;
+      const next = { ...prev, provider: { ...prev.provider, ai_credits: nextCredits } };
+      saveAuthSession({ ...getSavedAuth(), ...next });
+      return next;
+    });
+  }, []);
+
   const handleAuthSuccess = (res) => {
     const nextAuth = {
       access_token: res.session?.access_token || getSavedAuth()?.access_token,
@@ -195,6 +205,7 @@ export default function App() {
             onCompleteBookingAndInvoice={handleCompleteBookingAndInvoice}
             initialCredits={auth?.provider?.ai_credits ?? null}
             onGoToCredits={() => setActiveTab('provider')}
+            onCreditsChanged={handleProviderCreditsChanged}
           />
         )}
 

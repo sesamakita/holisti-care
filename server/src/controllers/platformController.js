@@ -11,14 +11,14 @@ import {
 } from '../services/paymentGatewayService.js';
 
 export const DEFAULT_CREDIT_PRICING = {
-  custom_unit_price: 500,
-  min_custom_credits: 10,
+  custom_unit_price: 5000,
+  min_custom_credits: 5,
   payment_instructions:
     'Transfer ke rekening platform atau QRIS resmi HolistiCare, lalu cantumkan nama klinik/akun dan kode referensi transfer saat mengajukan top-up.',
   packages: [
-    { id: 'starter', name: 'Starter 50', credits: 50, price: 25000, badge: 'Pemula' },
-    { id: 'praktek', name: 'Praktek 150', credits: 150, price: 60000, badge: 'Hemat 20%' },
-    { id: 'klinik', name: 'Klinik 500', credits: 500, price: 150000, badge: 'Terlaris • Hemat 40%' }
+    { id: 'starter', name: 'Starter 20', credits: 20, price: 95000, badge: 'Pemula' },
+    { id: 'praktek', name: 'Praktek 50', credits: 50, price: 225000, badge: 'Hemat 10%' },
+    { id: 'klinik', name: 'Klinik 150', credits: 150, price: 600000, badge: 'Terlaris • Hemat 20%' }
   ]
 };
 
@@ -90,7 +90,7 @@ export async function getMyCredits(req, res) {
 
     return res.json({
       success: true,
-      ai_credits: provider.ai_credits ?? 10,
+      ai_credits: provider.ai_credits ?? 5,
       pricing,
       orders: ordersRes.error ? [] : (ordersRes.data || []),
       ledger: ledgerRes.error ? [] : (ledgerRes.data || [])
@@ -124,8 +124,8 @@ export async function createCreditOrder(req, res) {
       creditsAmount = parseInt(pkg.credits, 10) || 0;
       priceIdr = parseInt(pkg.price, 10) || 0;
     } else {
-      const minCustom = Math.max(1, parseInt(pricing.min_custom_credits, 10) || 10);
-      const unitPrice = Math.max(100, parseInt(pricing.custom_unit_price, 10) || 500);
+      const minCustom = Math.max(1, parseInt(pricing.min_custom_credits, 10) || 5);
+      const unitPrice = Math.max(100, parseInt(pricing.custom_unit_price, 10) || 5000);
       const qty = parseInt(custom_credits, 10) || 0;
       if (qty < minCustom || qty > 10000) {
         return res.status(400).json({
@@ -550,8 +550,8 @@ export async function updateCreditPricing(req, res) {
     }));
 
     const value = {
-      custom_unit_price: Math.max(50, parseInt(custom_unit_price, 10) || 500),
-      min_custom_credits: Math.max(1, parseInt(min_custom_credits, 10) || 10),
+      custom_unit_price: Math.max(100, parseInt(custom_unit_price, 10) || 5000),
+      min_custom_credits: Math.max(1, parseInt(min_custom_credits, 10) || 5),
       payment_instructions: String(payment_instructions || DEFAULT_CREDIT_PRICING.payment_instructions).trim(),
       packages: sanitizedPackages
     };

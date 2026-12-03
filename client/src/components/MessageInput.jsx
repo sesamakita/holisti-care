@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Send, CornerDownLeft } from 'lucide-react';
 
-export default function MessageInput({ onSendMessage, disabled }) {
+export default function MessageInput({ onSendMessage, disabled, hasSession = true }) {
   const [text, setText] = useState('');
   const textareaRef = useRef(null);
 
@@ -39,9 +39,11 @@ export default function MessageInput({ onSendMessage, disabled }) {
             onKeyDown={handleKeyDown}
             disabled={disabled}
             placeholder={
-              disabled
-                ? 'Sedang memproses evaluasi klinis...'
-                : 'Ketik jawaban atau keluhan pasien di sini... (Tekan Enter untuk kirim)'
+              !hasSession
+                ? 'Sesi belum aktif — klik Sesi Baru atau periksa saldo Kredit AI Anda.'
+                : disabled
+                  ? 'Sedang memproses evaluasi klinis...'
+                  : 'Ketik jawaban atau keluhan pasien di sini... (Tekan Enter untuk kirim)'
             }
             className="w-full bg-transparent px-4 py-3 text-sm text-slate-800 placeholder-slate-400 focus:outline-none resize-none disabled:opacity-50"
           />

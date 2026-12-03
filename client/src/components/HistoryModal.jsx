@@ -5,6 +5,7 @@ import {
   Database, UserCheck
 } from 'lucide-react';
 import { apiGetHistory } from '../services/api';
+import { formatClinicalText } from '../utils/holisticareHelpers';
 
 export default function HistoryModal({ isOpen, onClose, onSelectSession, onOpenSoapForSession }) {
   const [historyList, setHistoryList] = useState([]);
@@ -147,7 +148,10 @@ export default function HistoryModal({ isOpen, onClose, onSelectSession, onOpenS
                 })
               : '-';
 
-            const diagnosis = item.soap_report?.assessment || item.hypotheses?.[0]?.disease || 'Sedang proses anamnesis';
+            const diagnosis = formatClinicalText(
+              item.soap_report?.assessment || item.hypotheses?.[0]?.disease,
+              'Sedang proses anamnesis'
+            );
             const hasSoap = Boolean(item.soap_report);
 
             return (

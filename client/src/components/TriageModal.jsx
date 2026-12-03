@@ -41,9 +41,22 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage, presel
   useEffect(() => {
     if (isOpen) {
       loadPatients();
+      setSearchQuery('');
+      setNewName('');
+      setNewGender('L');
+      setNewAge('');
+      setNewOccupation('');
+      setNewAllergies('');
+      setNewChronic('');
+      setSystolic('');
+      setDiastolic('');
+      setHeartRate('');
+      setTemperature('');
       if (preselectedPatient) {
         setActiveTab('existing');
         setSelectedPatient(preselectedPatient);
+      } else {
+        setSelectedPatient(null);
       }
     }
   }, [isOpen, preselectedPatient, loadPatients]);
