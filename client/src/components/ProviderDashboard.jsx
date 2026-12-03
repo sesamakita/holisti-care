@@ -22,8 +22,10 @@ import {
   MapPin,
   Home,
   Ban,
-  KeyRound
+  KeyRound,
+  ImagePlus
 } from 'lucide-react';
+import ProviderVisual from './ProviderVisual';
 import {
   apiGetMyProvider,
   apiUpdateMyProvider,
@@ -551,6 +553,40 @@ export default function ProviderDashboard({
   const handleSaveProfile = (e) => saveProviderSettings(e, 'Profil praktek & kredensial disimpan.');
   const handleSaveHomecareSettings = (e) =>
     saveProviderSettings(e, 'Aturan & tarif panggilan ke rumah (Homecare) disimpan.');
+
+  const handleImageFileChange = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
+      alert('Format file harus PNG, JPG/JPEG, atau WebP.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 720;
+        const maxH = 450;
+        const ratio = Math.min(maxW / img.width, maxH / img.height, 1);
+        const w = Math.max(1, Math.round(img.width * ratio));
+        const h = Math.max(1, Math.round(img.height * ratio));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        let dataUrl = canvas.toDataURL('image/webp', 0.82);
+        if (!dataUrl.startsWith('data:image/webp')) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        }
+        setProfileForm((prev) => ({ ...prev, image_url: dataUrl }));
+      };
+      img.onerror = () => alert('Berkas gambar tidak dapat dibaca.');
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
 
   if (loading && !provider) {
     return (
@@ -1375,6 +1411,51 @@ export default function ProviderDashboard({
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 pb-2 border-b border-slate-200">
             Profil Praktek & Verifikasi STR / SIP
           </h2>
+
+          {/* Foto / Logo Direktori */}
+          <div className="p-3.5 bg-slate-50 border border-slate-300 flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+            <div className="w-full sm:w-52 h-28 border border-slate-300 overflow-hidden bg-slate-100 shrink-0">
+              <ProviderVisual provider={profileForm} />
+            </div>
+            <div className="flex-1 min-w-0 space-y-2 w-full">
+              <div>
+                <p className="swiss-label text-slate-800">Foto Klinik / Profil Nakes (Opsional)</p>
+                <p className="text-[11px] text-slate-500 leading-relaxed">
+                  Ditampilkan sebagai sampul card pada direktori publik. Format PNG/JPG/WebP, otomatis dikompresi.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer">
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>Unggah Foto</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={handleImageFileChange}
+                    className="hidden"
+                  />
+                </label>
+                {profileForm.image_url && (
+                  <button
+                    type="button"
+                    onClick={() => setProfileForm({ ...profileForm, image_url: null })}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-white border border-slate-300 hover:border-rose-500 text-rose-700 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Hapus Foto</span>
+                  </button>
+                )}
+              </div>
+              <input
+                type="url"
+                value={profileForm.image_url?.startsWith('data:') ? '' : (profileForm.image_url || '')}
+                onChange={(e) => setProfileForm({ ...profileForm, image_url: e.target.value })}
+                placeholder="Atau tempel URL foto https://..."
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 bg-white"
+              />
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block swiss-label mb-1">Nama Klinik / Nakes *</label>

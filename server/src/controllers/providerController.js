@@ -68,6 +68,29 @@ function cleanNullableString(val) {
   return trimmed === '' ? null : trimmed;
 }
 
+const DATA_IMAGE_RE = /^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=]+$/i;
+
+function sanitizeProviderImageUrl(val) {
+  const cleaned = cleanNullableString(val);
+  if (!cleaned) return { ok: true, value: null };
+  if (cleaned.startsWith('data:')) {
+    if (!DATA_IMAGE_RE.test(cleaned)) {
+      return { ok: false, message: 'Format gambar harus PNG, JPG/JPEG, atau WebP.' };
+    }
+    if (cleaned.length > 350000) {
+      return { ok: false, message: 'Ukuran gambar terlalu besar. Gunakan gambar di bawah 250 KB.' };
+    }
+    return { ok: true, value: cleaned };
+  }
+  if (/^https?:\/\/\S+$/i.test(cleaned) || cleaned.startsWith('/')) {
+    if (cleaned.length > 1000) {
+      return { ok: false, message: 'URL gambar terlalu panjang (maksimal 1000 karakter).' };
+    }
+    return { ok: true, value: cleaned };
+  }
+  return { ok: false, message: 'URL gambar harus diawali https:// atau berupa unggahan foto PNG/JPG/WebP.' };
+}
+
 export async function updateMyProvider(req, res) {
   try {
     const provider = await ensureMyProvider(req);
@@ -87,6 +110,7 @@ export async function updateMyProvider(req, res) {
       schedule_info,
       homecare_fee,
       homecare_coverage,
+      image_url,
       is_active
     } = req.body || {};
 
@@ -94,33 +118,53 @@ export async function updateMyProvider(req, res) {
     const nextSip = sip_number !== undefined ? cleanNullableString(sip_number) : provider.sip_number;
     const hasCredentials = Boolean(nextStr || nextSip);
 
+    const updatePayload = {
+      name: cleanNullableString(name) || provider.name,
+      provider_kind: provider_kind || provider.provider_kind,
+      specialty: cleanNullableString(specialty) || provider.specialty,
+      province: province !== undefined ? cleanNullableString(province) : provider.province,
+      city: cleanNullableString(city) || provider.city,
+      district: cleanNullableString(district) || provider.district,
+      village: village !== undefined ? cleanNullableString(village) : provider.village,
+      address: address !== undefined ? cleanNullableString(address) : provider.address,
+      phone: phone !== undefined ? cleanNullableString(phone) : provider.phone,
+      bio: bio !== undefined ? cleanNullableString(bio) : provider.bio,
+      str_number: nextStr,
+      sip_number: nextSip,
+      verification_status: hasCredentials ? 'verified' : 'pending',
+      schedule_info: schedule_info || provider.schedule_info,
+      homecare_fee: homecare_fee !== undefined ? Math.max(0, parseInt(homecare_fee, 10) || 0) : (provider.homecare_fee || 0),
+      homecare_coverage: homecare_coverage !== undefined ? cleanNullableString(homecare_coverage) : provider.homecare_coverage,
+      is_active: is_active !== undefined ? Boolean(is_active) : provider.is_active,
+      updated_at: new Date().toISOString()
+    };
+
+    if (image_url !== undefined) {
+      const parsedImg = sanitizeProviderImageUrl(image_url);
+      if (!parsedImg.ok) {
+        return res.status(400).json({ success: false, message: parsedImg.message });
+      }
+      if (parsedImg.value !== (provider.image_url ?? null)) {
+        updatePayload.image_url = parsedImg.value;
+      }
+    }
+
     const { data, error } = await req.db
       .from('providers')
-      .update({
-        name: cleanNullableString(name) || provider.name,
-        provider_kind: provider_kind || provider.provider_kind,
-        specialty: cleanNullableString(specialty) || provider.specialty,
-        province: province !== undefined ? cleanNullableString(province) : provider.province,
-        city: cleanNullableString(city) || provider.city,
-        district: cleanNullableString(district) || provider.district,
-        village: village !== undefined ? cleanNullableString(village) : provider.village,
-        address: address !== undefined ? cleanNullableString(address) : provider.address,
-        phone: phone !== undefined ? cleanNullableString(phone) : provider.phone,
-        bio: bio !== undefined ? cleanNullableString(bio) : provider.bio,
-        str_number: nextStr,
-        sip_number: nextSip,
-        verification_status: hasCredentials ? 'verified' : 'pending',
-        schedule_info: schedule_info || provider.schedule_info,
-        homecare_fee: homecare_fee !== undefined ? Math.max(0, parseInt(homecare_fee, 10) || 0) : (provider.homecare_fee || 0),
-        homecare_coverage: homecare_coverage !== undefined ? cleanNullableString(homecare_coverage) : provider.homecare_coverage,
-        is_active: is_active !== undefined ? Boolean(is_active) : provider.is_active,
-        updated_at: new Date().toISOString()
-      })
+      .update(updatePayload)
       .eq('id', provider.id)
       .select()
       .single();
 
-    if (error) throw error;
+    if (error) {
+      if (error.message && error.message.includes('image_url')) {
+        return res.status(400).json({
+          success: false,
+          message: 'Kolom image_url belum ada di tabel providers Supabase. Jalankan migrasi SQL schema.sql terbaru terlebih dahulu.'
+        });
+      }
+      throw error;
+    }
     return res.json({ success: true, provider: data });
   } catch (err) {
     console.error('updateMyProvider error:', err);
