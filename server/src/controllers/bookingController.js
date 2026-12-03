@@ -1,4 +1,28 @@
 import { getJakartaDateString, generateNextQueueNumber } from '../utils/clinicHelpers.js';
+import { createNotification } from '../services/notificationService.js';
+
+function buildPatientSummaryFromSession(session) {
+  if (!session) return null;
+  const soap = session.soap_report || {};
+  const ps = soap.patientSummary || null;
+  const plan = soap.plan || {};
+
+  if (!ps && !plan.anjuranGayaHidup && !plan.tandaWaspada) {
+    return null;
+  }
+
+  return {
+    sessionId: session.id,
+    createdAt: session.created_at,
+    chiefComplaint: session.chief_complaint || soap.subjective?.keluhanUtama || null,
+    urgencyLevel: session.urgency_level || 'routine',
+    isLocked: Boolean(session.is_locked),
+    lockedAt: session.locked_at || null,
+    ringkasan: ps?.ringkasan || soap.assessment?.diagnosisKerja || 'Pemeriksaan klinis telah dilakukan.',
+    anjuranRumah: ps?.anjuranRumah || plan.anjuranGayaHidup || null,
+    tandaWaspada: ps?.tandaWaspada || plan.tandaWaspada || null
+  };
+}
 
 export async function createBooking(req, res) {
   try {
@@ -12,6 +36,7 @@ export async function createBooking(req, res) {
       location_landmark,
       companion_name,
       companion_phone,
+      allergies_info,
       is_emergency_cleared,
       consent_accepted,
       chief_complaint,
@@ -28,7 +53,7 @@ export async function createBooking(req, res) {
 
     const { data: provider, error: provError } = await req.db
       .from('providers')
-      .select('id, provider_kind, schedule_info, homecare_fee')
+      .select('id, owner_id, name, provider_kind, schedule_info, homecare_fee')
       .eq('id', provider_id)
       .single();
 
@@ -141,6 +166,7 @@ export async function createBooking(req, res) {
         location_landmark: location_landmark?.trim() || null,
         companion_name: companion_name?.trim() || null,
         companion_phone: companion_phone?.trim() || null,
+        allergies_info: allergies_info?.trim() || null,
         is_emergency_cleared: Boolean(is_emergency_cleared),
         consent_accepted: Boolean(consent_accepted),
         checkin_pin: checkinPin,
@@ -154,6 +180,16 @@ export async function createBooking(req, res) {
       .single();
 
     if (error) throw error;
+
+    await createNotification(req.db, {
+      userId: provider.owner_id,
+      type: 'booking_new',
+      title: resolvedType === 'homecare_visit' ? 'Permintaan Homecare Baru' : 'Booking Antrean Baru',
+      message: `${data.patient_name} mengajukan ${resolvedType === 'homecare_visit' ? 'kunjungan ke rumah' : 'jadwal klinik'} pada ${data.scheduled_date} pukul ${data.scheduled_time} WIB.`,
+      targetTab: 'provider',
+      bookingId: data.id
+    });
+
     return res.json({ success: true, booking: data });
   } catch (err) {
     console.error('createBooking error:', err);
@@ -165,12 +201,40 @@ export async function getMyBookings(req, res) {
   try {
     const { data, error } = await req.db
       .from('bookings')
-      .select('*, providers(id, name, provider_kind, specialty, city, district, address, phone, verification_status), services(id, title, price, service_mode), invoices(id, invoice_number, total_amount, payment_status, payment_method)')
+      .select('*, providers(id, name, provider_kind, specialty, city, district, address, phone, verification_status, str_number, sip_number), services(id, title, price, service_mode), invoices(id, invoice_number, items, total_amount, payment_status, payment_method, paid_at, created_at)')
       .eq('patient_user_id', req.user.id)
       .order('created_at', { ascending: false });
 
     if (error) throw error;
-    return res.json({ success: true, bookings: data || [] });
+
+    const rows = data || [];
+    const sessionIds = [...new Set(rows.map((r) => r.consultation_session_id).filter(Boolean))];
+    const sessionSummaryMap = new Map();
+
+    if (sessionIds.length > 0) {
+      try {
+        const { data: sessRows } = await req.db
+          .from('consultation_sessions')
+          .select('id, chief_complaint, urgency_level, is_locked, locked_at, soap_report, created_at')
+          .in('id', sessionIds);
+
+        (sessRows || []).forEach((sess) => {
+          const summary = buildPatientSummaryFromSession(sess);
+          if (summary) sessionSummaryMap.set(sess.id, summary);
+        });
+      } catch (sessErr) {
+        console.warn('getMyBookings session summary skip:', sessErr.message);
+      }
+    }
+
+    const enriched = rows.map((row) => ({
+      ...row,
+      patient_summary: row.consultation_session_id
+        ? sessionSummaryMap.get(row.consultation_session_id) || null
+        : null
+    }));
+
+    return res.json({ success: true, bookings: enriched });
   } catch (err) {
     console.error('getMyBookings error:', err);
     return res.status(500).json({ success: false, message: err.message });
@@ -180,9 +244,34 @@ export async function getMyBookings(req, res) {
 export async function cancelMyBooking(req, res) {
   try {
     const { id } = req.params;
+    const { cancellation_reason } = req.body || {};
+
+    const { data: existing } = await req.db
+      .from('bookings')
+      .select('id, patient_name, scheduled_date, status, providers(owner_id, name)')
+      .eq('id', id)
+      .eq('patient_user_id', req.user.id)
+      .maybeSingle();
+
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Booking tidak ditemukan.' });
+    }
+    if (!['pending', 'accepted'].includes(existing.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Booking yang sedang berjalan atau sudah selesai tidak dapat dibatalkan.'
+      });
+    }
+
+    const reasonText = cancellation_reason?.trim() || 'Dibatalkan oleh pasien';
+
     const { data, error } = await req.db
       .from('bookings')
-      .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+      .update({
+        status: 'cancelled',
+        rejection_reason: reasonText,
+        updated_at: new Date().toISOString()
+      })
       .eq('id', id)
       .eq('patient_user_id', req.user.id)
       .in('status', ['pending', 'accepted'])
@@ -190,9 +279,140 @@ export async function cancelMyBooking(req, res) {
       .single();
 
     if (error) throw error;
+
+    await createNotification(req.db, {
+      userId: existing.providers?.owner_id,
+      type: 'booking_cancelled',
+      title: 'Pasien Membatalkan Booking',
+      message: `${existing.patient_name} membatalkan jadwal ${existing.scheduled_date}. Alasan: ${reasonText}.`,
+      targetTab: 'provider',
+      bookingId: id
+    });
+
     return res.json({ success: true, booking: data });
   } catch (err) {
     console.error('cancelMyBooking error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function rescheduleMyBooking(req, res) {
+  try {
+    const { id } = req.params;
+    const { scheduled_date, scheduled_time } = req.body || {};
+
+    if (!scheduled_date || !scheduled_time) {
+      return res.status(400).json({
+        success: false,
+        message: 'Tanggal dan jam jadwal ulang wajib diisi.'
+      });
+    }
+
+    const { data: existing } = await req.db
+      .from('bookings')
+      .select('id, patient_name, scheduled_date, scheduled_time, status, providers(owner_id, name)')
+      .eq('id', id)
+      .eq('patient_user_id', req.user.id)
+      .maybeSingle();
+
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Booking tidak ditemukan.' });
+    }
+    if (!['pending', 'accepted'].includes(existing.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Hanya booking berstatus Menunggu atau Diterima yang dapat dijadwalkan ulang.'
+      });
+    }
+
+    const { data, error } = await req.db
+      .from('bookings')
+      .update({
+        scheduled_date,
+        scheduled_time,
+        status: 'pending',
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .eq('patient_user_id', req.user.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    await createNotification(req.db, {
+      userId: existing.providers?.owner_id,
+      type: 'booking_rescheduled',
+      title: 'Permintaan Jadwal Ulang Pasien',
+      message: `${existing.patient_name} mengajukan perubahan jadwal ke ${scheduled_date} pukul ${scheduled_time} WIB (menunggu konfirmasi ulang).`,
+      targetTab: 'provider',
+      bookingId: id
+    });
+
+    return res.json({ success: true, booking: data });
+  } catch (err) {
+    console.error('rescheduleMyBooking error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function reviewMyBooking(req, res) {
+  try {
+    const { id } = req.params;
+    const { rating, review } = req.body || {};
+    const numericRating = parseInt(rating, 10);
+
+    if (!Number.isInteger(numericRating) || numericRating < 1 || numericRating > 5) {
+      return res.status(400).json({
+        success: false,
+        message: 'Rating wajib berupa angka 1 sampai 5 bintang.'
+      });
+    }
+
+    const { data: existing } = await req.db
+      .from('bookings')
+      .select('id, patient_name, status, providers(owner_id, name)')
+      .eq('id', id)
+      .eq('patient_user_id', req.user.id)
+      .maybeSingle();
+
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Booking tidak ditemukan.' });
+    }
+    if (existing.status !== 'completed') {
+      return res.status(400).json({
+        success: false,
+        message: 'Ulasan hanya dapat dikirim setelah layanan selesai.'
+      });
+    }
+
+    const { data, error } = await req.db
+      .from('bookings')
+      .update({
+        patient_rating: numericRating,
+        patient_review: review?.trim() || null,
+        reviewed_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .eq('patient_user_id', req.user.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    await createNotification(req.db, {
+      userId: existing.providers?.owner_id,
+      type: 'review_new',
+      title: `Ulasan Baru Pasien (${numericRating}/5 ★)`,
+      message: `${existing.patient_name} memberikan rating ${numericRating}/5${review?.trim() ? `: "${review.trim()}"` : '.'}`,
+      targetTab: 'provider',
+      bookingId: id
+    });
+
+    return res.json({ success: true, booking: data });
+  } catch (err) {
+    console.error('reviewMyBooking error:', err);
     return res.status(500).json({ success: false, message: err.message });
   }
 }

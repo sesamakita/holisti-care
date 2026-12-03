@@ -3,6 +3,7 @@ import {
   getJakartaTimeString,
   generateNextQueueNumber
 } from '../utils/clinicHelpers.js';
+import { createNotification } from '../services/notificationService.js';
 
 /**
  * Helper memastikan provider milik user sudah ada (auto-create jika belum)
@@ -338,9 +339,81 @@ export async function updateBookingStatus(req, res) {
       .single();
 
     if (error) throw error;
+
+    if (existing.patient_user_id && status) {
+      const statusMessages = {
+        accepted: {
+          title: 'Booking Anda Diterima',
+          message: `${provider.name} menerima jadwal ${existing.scheduled_date} (${existing.scheduled_time} WIB)${existing.queue_number ? ` dengan antrean ${existing.queue_number}` : ''}.`
+        },
+        on_the_way: {
+          title: 'Nakes Homecare Sedang Berangkat',
+          message: `Tenaga kesehatan dari ${provider.name} sedang menuju lokasi Anda. Siapkan PIN kedatangan 4-digit untuk diverifikasi saat tiba.`
+        },
+        in_progress: {
+          title: existing.booking_type === 'homecare_visit' ? 'Kunjungan Homecare Dimulai' : 'Pemeriksaan Dimulai',
+          message: `Layanan Anda di ${provider.name} sedang berlangsung.`
+        },
+        completed: {
+          title: 'Kunjungan Selesai',
+          message: `Pemeriksaan di ${provider.name} telah selesai. Cek catatan/resume dan invoice di Portal Pasien.`
+        },
+        cancelled: {
+          title: 'Booking Dibatalkan Penyedia',
+          message: `${provider.name} membatalkan/menolak jadwal. Alasan: ${rejection_reason?.trim() || 'Jadwal tidak tersedia.'}`
+        }
+      };
+
+      const notifMeta = statusMessages[status];
+      if (notifMeta) {
+        await createNotification(req.db, {
+          userId: existing.patient_user_id,
+          type: `booking_${status}`,
+          title: notifMeta.title,
+          message: notifMeta.message,
+          targetTab: 'patient',
+          bookingId: existing.id
+        });
+      }
+    }
+
     return res.json({ success: true, booking: data });
   } catch (err) {
     console.error('updateBookingStatus error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function callBookingPatient(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { id } = req.params;
+
+    const { data: booking, error } = await req.db
+      .from('bookings')
+      .select('id, patient_user_id, patient_name, queue_number')
+      .eq('id', id)
+      .eq('provider_id', provider.id)
+      .single();
+
+    if (error || !booking) {
+      return res.status(404).json({ success: false, message: 'Data antrean tidak ditemukan.' });
+    }
+
+    if (booking.patient_user_id) {
+      await createNotification(req.db, {
+        userId: booking.patient_user_id,
+        type: 'queue_called',
+        title: `Giliran Antrean ${booking.queue_number || ''} Dipanggil!`.trim(),
+        message: `${provider.name} memanggil atas nama ${booking.patient_name}. Silakan menuju ruang pemeriksaan.`,
+        targetTab: 'patient',
+        bookingId: booking.id
+      });
+    }
+
+    return res.json({ success: true, notified: Boolean(booking.patient_user_id) });
+  } catch (err) {
+    console.error('callBookingPatient error:', err);
     return res.status(500).json({ success: false, message: err.message });
   }
 }
@@ -374,6 +447,17 @@ export async function createInvoice(req, res) {
       });
     }
 
+    let resolvedPatientUserId = patient_user_id || null;
+    if (!resolvedPatientUserId && booking_id) {
+      const { data: linkedBooking } = await req.db
+        .from('bookings')
+        .select('patient_user_id')
+        .eq('id', booking_id)
+        .eq('provider_id', provider.id)
+        .maybeSingle();
+      resolvedPatientUserId = linkedBooking?.patient_user_id || null;
+    }
+
     const totalAmount = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0);
     const invNumber = `INV-${getJakartaDateString().replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
@@ -383,7 +467,7 @@ export async function createInvoice(req, res) {
         invoice_number: invNumber,
         booking_id: booking_id || null,
         provider_id: provider.id,
-        patient_user_id: patient_user_id || null,
+        patient_user_id: resolvedPatientUserId,
         patient_name: patient_name.trim(),
         items,
         total_amount: totalAmount,
@@ -395,6 +479,18 @@ export async function createInvoice(req, res) {
       .single();
 
     if (error) throw error;
+
+    if (resolvedPatientUserId) {
+      await createNotification(req.db, {
+        userId: resolvedPatientUserId,
+        type: payment_status === 'paid' ? 'invoice_paid' : 'invoice_issued',
+        title: payment_status === 'paid' ? `Kwitansi Lunas (${invNumber})` : `Tagihan Baru (${invNumber})`,
+        message: `${provider.name} menerbitkan tagihan Rp ${Number(totalAmount).toLocaleString('id-ID')} (${payment_status === 'paid' ? `Lunas via ${payment_method}` : 'Belum Bayar'}).`,
+        targetTab: 'patient',
+        bookingId: booking_id || null
+      });
+    }
+
     return res.json({ success: true, invoice: data });
   } catch (err) {
     console.error('createInvoice error:', err);
@@ -421,6 +517,18 @@ export async function markInvoicePaid(req, res) {
       .single();
 
     if (error) throw error;
+
+    if (data?.patient_user_id) {
+      await createNotification(req.db, {
+        userId: data.patient_user_id,
+        type: 'invoice_paid',
+        title: `Pembayaran Lunas (${data.invoice_number})`,
+        message: `Tagihan Rp ${Number(data.total_amount).toLocaleString('id-ID')} di ${provider.name} telah dilunasi (${payment_method.toUpperCase()}).`,
+        targetTab: 'patient',
+        bookingId: data.booking_id || null
+      });
+    }
+
     return res.json({ success: true, invoice: data });
   } catch (err) {
     console.error('markInvoicePaid error:', err);

@@ -8,6 +8,7 @@ const AUTH_BASE = '/api/auth';
 const DIRECTORY_BASE = '/api/directory';
 const PROVIDER_BASE = '/api/provider';
 const BOOKINGS_BASE = '/api/bookings';
+const NOTIF_BASE = '/api/notifications';
 
 const AUTH_STORAGE_KEY = 'holisticare_auth_session';
 
@@ -170,8 +171,39 @@ export async function apiGetMyBookings() {
   return data.bookings || [];
 }
 
-export async function apiCancelBooking(id) {
+export async function apiCancelBooking(id, cancellation_reason = '') {
   return requestJson(`${BOOKINGS_BASE}/${id}/cancel`, {
+    method: 'PATCH',
+    body: JSON.stringify({ cancellation_reason })
+  });
+}
+
+export async function apiRescheduleBooking(id, payload) {
+  return requestJson(`${BOOKINGS_BASE}/${id}/reschedule`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiReviewBooking(id, payload) {
+  return requestJson(`${BOOKINGS_BASE}/${id}/review`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiGetNotifications() {
+  return requestJson(NOTIF_BASE);
+}
+
+export async function apiMarkNotificationRead(id) {
+  return requestJson(`${NOTIF_BASE}/${id}/read`, {
+    method: 'PATCH'
+  });
+}
+
+export async function apiMarkAllNotificationsRead() {
+  return requestJson(`${NOTIF_BASE}/read-all`, {
     method: 'PATCH'
   });
 }
@@ -227,6 +259,12 @@ export async function apiUpdateBookingStatus(id, payload) {
   return requestJson(`${PROVIDER_BASE}/bookings/${id}/status`, {
     method: 'PATCH',
     body: JSON.stringify(payload)
+  });
+}
+
+export async function apiCallBookingPatient(id) {
+  return requestJson(`${PROVIDER_BASE}/bookings/${id}/call`, {
+    method: 'POST'
   });
 }
 

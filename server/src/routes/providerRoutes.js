@@ -8,6 +8,7 @@ import {
   getProviderBookings,
   addWalkinBooking,
   updateBookingStatus,
+  callBookingPatient,
   getProviderInvoices,
   createInvoice,
   markInvoicePaid
@@ -24,6 +25,7 @@ router.delete('/services/:id', deleteService);
 router.get('/bookings', getProviderBookings);
 router.post('/bookings/walkin', addWalkinBooking);
 router.patch('/bookings/:id/status', updateBookingStatus);
+router.post('/bookings/:id/call', callBookingPatient);
 router.get('/invoices', getProviderInvoices);
 router.post('/invoices', createInvoice);
 router.patch('/invoices/:id/pay', markInvoicePaid);

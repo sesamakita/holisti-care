@@ -234,19 +234,41 @@ export async function getMe(req, res) {
 
 export async function updateMe(req, res) {
   try {
-    const { full_name, phone, province, city, district, village, address } = req.body || {};
+    const {
+      full_name,
+      phone,
+      province,
+      city,
+      district,
+      village,
+      address,
+      allergies,
+      chronic_conditions,
+      emergency_contact
+    } = req.body || {};
+
+    const updateFields = {
+      full_name: full_name?.trim() || req.profile.full_name,
+      phone: phone?.trim() || null,
+      province: province?.trim() || null,
+      city: city?.trim() || null,
+      district: district?.trim() || null,
+      village: village?.trim() || null,
+      address: address?.trim() || null,
+      updated_at: new Date().toISOString()
+    };
+
+    if (allergies !== undefined) updateFields.allergies = allergies?.trim() || null;
+    if (chronic_conditions !== undefined) {
+      updateFields.chronic_conditions = chronic_conditions?.trim() || null;
+    }
+    if (emergency_contact !== undefined) {
+      updateFields.emergency_contact = emergency_contact?.trim() || null;
+    }
+
     const { data, error } = await req.db
       .from('profiles')
-      .update({
-        full_name: full_name?.trim() || req.profile.full_name,
-        phone: phone?.trim() || null,
-        province: province?.trim() || null,
-        city: city?.trim() || null,
-        district: district?.trim() || null,
-        village: village?.trim() || null,
-        address: address?.trim() || null,
-        updated_at: new Date().toISOString()
-      })
+      .update(updateFields)
       .eq('id', req.user.id)
       .select()
       .single();

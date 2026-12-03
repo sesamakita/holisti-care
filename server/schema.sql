@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS public.profiles (
 
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS province TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS village TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS allergies TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS chronic_conditions TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS emergency_contact TEXT;
 
 -- 2. Tabel Penyedia Layanan (Klinik, Terapi, Praktek Rumahan, Perawat/Bidan Homecare)
 CREATE TABLE IF NOT EXISTS public.providers (
@@ -142,6 +145,10 @@ ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS location_landmark TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS checkin_pin TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS homecare_fee INTEGER DEFAULT 0;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS allergies_info TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS patient_rating INTEGER CHECK (patient_rating BETWEEN 1 AND 5);
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS patient_review TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP WITH TIME ZONE;
 
 -- 6. Tabel Rekam Medis Sesi Konsultasi (Clinical Co-Pilot & SOAP)
 CREATE TABLE IF NOT EXISTS public.consultation_sessions (
@@ -201,7 +208,21 @@ CREATE TABLE IF NOT EXISTS public.invoices (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
--- 8. Indeks Pencarian
+-- 8. Tabel Notifikasi Lintas-User (Pasien, Klinik & Homecare)
+CREATE TABLE IF NOT EXISTS public.notifications (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    type TEXT NOT NULL DEFAULT 'info',
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    target_tab TEXT,
+    booking_id UUID REFERENCES public.bookings(id) ON DELETE CASCADE,
+    is_read BOOLEAN DEFAULT false,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 9. Indeks Pencarian
+CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON public.notifications (user_id, is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_providers_region ON public.providers (province, city, district, village);
 CREATE INDEX IF NOT EXISTS idx_providers_city_district ON public.providers (city, district);
 CREATE INDEX IF NOT EXISTS idx_providers_kind ON public.providers (provider_kind);
@@ -333,7 +354,7 @@ CREATE POLICY "Providers and patients can update bookings" ON public.bookings
     )
   );
 
--- Consultation Sessions: Terisolasi ketat ke pemilik provider
+-- Consultation Sessions: Terisolasi ketat ke pemilik provider (+ akses baca pasien untuk sesi miliknya yang tertaut)
 DROP POLICY IF EXISTS "Provider owners can manage consultation sessions" ON public.consultation_sessions;
 CREATE POLICY "Provider owners can manage consultation sessions" ON public.consultation_sessions
   FOR ALL USING (
@@ -343,6 +364,16 @@ CREATE POLICY "Provider owners can manage consultation sessions" ON public.consu
   ) WITH CHECK (
     EXISTS (
       SELECT 1 FROM public.providers p WHERE p.id = consultation_sessions.provider_id AND p.owner_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Patients can view linked consultation sessions" ON public.consultation_sessions;
+CREATE POLICY "Patients can view linked consultation sessions" ON public.consultation_sessions
+  FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.bookings b
+      WHERE b.consultation_session_id = consultation_sessions.id
+        AND b.patient_user_id = auth.uid()
     )
   );
 
@@ -364,5 +395,33 @@ CREATE POLICY "Provider owners can manage invoices" ON public.invoices
   ) WITH CHECK (
     EXISTS (
       SELECT 1 FROM public.providers p WHERE p.id = invoices.provider_id AND p.owner_id = auth.uid()
+    )
+  );
+
+-- Notifications: User membaca/menandai miliknya, peserta booking sah dapat mengirim notifikasi ke pihak lawan
+ALTER TABLE public.notifications ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users can view own notifications" ON public.notifications;
+CREATE POLICY "Users can view own notifications" ON public.notifications
+  FOR SELECT USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update own notifications" ON public.notifications;
+CREATE POLICY "Users can update own notifications" ON public.notifications
+  FOR UPDATE USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Participants can create notifications" ON public.notifications;
+CREATE POLICY "Participants can create notifications" ON public.notifications
+  FOR INSERT WITH CHECK (
+    auth.uid() IS NOT NULL AND (
+      user_id = auth.uid()
+      OR EXISTS (
+        SELECT 1 FROM public.bookings b
+        JOIN public.providers p ON p.id = b.provider_id
+        WHERE b.id = notifications.booking_id
+          AND (
+            (b.patient_user_id = auth.uid() AND p.owner_id = notifications.user_id)
+            OR (p.owner_id = auth.uid() AND b.patient_user_id = notifications.user_id)
+          )
+      )
     )
   );

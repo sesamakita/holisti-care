@@ -32,6 +32,7 @@ import {
   apiGetProviderBookings,
   apiAddWalkinBooking,
   apiUpdateBookingStatus,
+  apiCallBookingPatient,
   apiGetProviderInvoices,
   apiCreateInvoice,
   apiMarkInvoicePaid,
@@ -266,6 +267,17 @@ export default function ProviderDashboard({
       loadAll();
     } catch (err) {
       alert(err.message);
+    }
+  };
+
+  const handleCallPatient = async (booking) => {
+    if (!booking) return;
+    setCalledBookingId(booking.id);
+    showToast(`Memanggil antrean ${booking.queue_number || booking.patient_name}.`);
+    try {
+      await apiCallBookingPatient(booking.id);
+    } catch {
+      // Non-blocking: waiting room highlight remains active
     }
   };
 
@@ -844,6 +856,13 @@ export default function ProviderDashboard({
                       {b.chief_complaint}
                     </p>
 
+                    {b.allergies_info && (
+                      <p className="text-xs text-rose-800 bg-rose-50/70 border border-rose-200 px-3 py-1.5">
+                        <span className="font-bold uppercase tracking-wider mr-1">Alergi / Obat Rutin:</span>
+                        {b.allergies_info}
+                      </p>
+                    )}
+
                     {b.notes && (
                       <p className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 px-3 py-2">
                         <span className="font-bold uppercase tracking-wider text-emerald-700 mr-1">Catatan Klinis:</span>
@@ -896,10 +915,7 @@ export default function ProviderDashboard({
                       )}
                       {!isHomeVisit && ['accepted', 'in_progress'].includes(b.status) && (
                         <button
-                          onClick={() => {
-                            setCalledBookingId(b.id);
-                            showToast(`Memanggil antrean ${b.queue_number || b.patient_name}.`);
-                          }}
+                          onClick={() => handleCallPatient(b)}
                           className="inline-flex items-center gap-1.5 px-3 py-2 bg-amber-50 hover:bg-amber-600 text-amber-900 hover:text-white border border-amber-300 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
                         >
                           <Volume2 className="w-3.5 h-3.5" />
@@ -2157,7 +2173,7 @@ export default function ProviderDashboard({
                           </div>
                           <button
                             type="button"
-                            onClick={() => setCalledBookingId(q.id)}
+                            onClick={() => handleCallPatient(q)}
                             className={`px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider border cursor-pointer shrink-0 ${
                               isCurrent
                                 ? 'bg-emerald-700 text-white border-emerald-800'

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   HeartPulse,
   Search,
@@ -7,7 +7,9 @@ import {
   Stethoscope,
   LogIn,
   LogOut,
-  UserCheck
+  UserCheck,
+  Bell,
+  CheckCheck
 } from 'lucide-react';
 
 export default function Navbar({
@@ -15,10 +17,27 @@ export default function Navbar({
   onChangeTab,
   auth,
   onOpenAuth,
-  onLogout
+  onLogout,
+  notifications = [],
+  unreadCount = 0,
+  onRefreshNotifications,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead
 }) {
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef(null);
   const role = auth?.profile?.role || null;
   const isPractitioner = role === 'clinic' || role === 'homecare';
+
+  useEffect(() => {
+    const handleOutside = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, []);
 
   const navItems = [
     { id: 'directory', label: 'Direktori', fullLabel: 'Direktori Layanan', icon: Search, visible: true },
@@ -76,10 +95,103 @@ export default function Navbar({
             })}
           </nav>
 
-          {/* Auth Controls */}
+          {/* Auth Controls + Notification Center */}
           <div className="flex items-center gap-2 shrink-0">
             {auth?.user ? (
               <div className="flex items-center border border-slate-300 divide-x divide-slate-300 bg-white">
+                {/* Notification Bell Dropdown */}
+                <div ref={notifRef} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !notifOpen;
+                      setNotifOpen(next);
+                      if (next && onRefreshNotifications) onRefreshNotifications();
+                    }}
+                    title="Pusat Notifikasi"
+                    className="relative flex items-center justify-center px-3 py-2 text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 transition-colors cursor-pointer min-h-[40px]"
+                  >
+                    <Bell className="w-4 h-4" />
+                    {unreadCount > 0 && (
+                      <span className="ml-1 px-1.5 py-0.5 text-[10px] font-mono font-bold bg-rose-600 text-white leading-none swiss-tabular">
+                        {unreadCount > 99 ? '99+' : unreadCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {notifOpen && (
+                    <div className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-full sm:mt-2 w-[calc(100vw-24px)] sm:w-96 bg-white border border-slate-900 shadow-2xl z-50 overflow-hidden">
+                      <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300 bg-slate-50">
+                        <div>
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-900 block">
+                            Pusat Notifikasi
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            {unreadCount > 0 ? `${unreadCount} belum dibaca` : 'Semua terbaca'}
+                          </span>
+                        </div>
+                        {unreadCount > 0 && onMarkAllNotificationsRead && (
+                          <button
+                            type="button"
+                            onClick={onMarkAllNotificationsRead}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white border border-slate-300 hover:bg-slate-900 hover:text-white text-[10px] font-bold uppercase tracking-wider text-slate-700 cursor-pointer"
+                          >
+                            <CheckCheck className="w-3 h-3" />
+                            <span>Tandai Dibaca</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="max-h-80 overflow-y-auto divide-y divide-slate-200">
+                        {notifications.length === 0 ? (
+                          <div className="p-6 text-center text-xs text-slate-500">
+                            Belum ada notifikasi terbaru.
+                          </div>
+                        ) : (
+                          notifications.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                if (!n.is_read && onMarkNotificationRead) {
+                                  onMarkNotificationRead(n.id);
+                                }
+                                if (
+                                  n.target_tab &&
+                                  ((n.target_tab === 'patient' && role === 'patient') ||
+                                    (n.target_tab === 'provider' && isPractitioner))
+                                ) {
+                                  onChangeTab(n.target_tab);
+                                }
+                                setNotifOpen(false);
+                              }}
+                              className={`w-full text-left px-4 py-3 space-y-1 transition-colors cursor-pointer ${
+                                n.is_read ? 'bg-white hover:bg-slate-50' : 'bg-emerald-50/70 hover:bg-emerald-50'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                                  {!n.is_read && <span className="w-2 h-2 bg-emerald-600 inline-block shrink-0" />}
+                                  <span>{n.title}</span>
+                                </span>
+                                <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                                  {n.created_at
+                                    ? new Date(n.created_at).toLocaleTimeString('id-ID', {
+                                        hour: '2-digit',
+                                        minute: '2-digit'
+                                      })
+                                    : ''}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-600 leading-relaxed">{n.message}</p>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 bg-emerald-50/70 text-xs min-h-[40px]">
                   <UserCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                   <div className="leading-tight">

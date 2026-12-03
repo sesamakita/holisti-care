@@ -37,6 +37,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
   const [locationLandmark, setLocationLandmark] = useState('');
   const [companionName, setCompanionName] = useState('');
   const [companionPhone, setCompanionPhone] = useState('');
+  const [allergiesInfo, setAllergiesInfo] = useState('');
   const [isEmergencyCleared, setIsEmergencyCleared] = useState(false);
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [scheduledDate, setScheduledDate] = useState(() => new Date().toISOString().split('T')[0]);
@@ -101,6 +102,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
     setLocationLandmark('');
     setCompanionName('');
     setCompanionPhone('');
+    setAllergiesInfo(auth?.profile?.allergies || '');
     setIsEmergencyCleared(false);
     setConsentAccepted(false);
     setChiefComplaint('');
@@ -136,6 +138,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
         location_landmark: locationLandmark,
         companion_name: companionName,
         companion_phone: companionPhone,
+        allergies_info: allergiesInfo,
         is_emergency_cleared: isEmergencyCleared,
         consent_accepted: consentAccepted,
         chief_complaint: chiefComplaint,
@@ -453,6 +456,13 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   {isHomecareKind(selectedProvider.provider_kind) ? 'Pemesanan Homecare' : 'Booking Antrean Klinik'}
                 </p>
                 <h3 className="text-base font-extrabold text-slate-900">{selectedProvider.name}</h3>
+                {(selectedProvider.str_number || selectedProvider.sip_number) && (
+                  <p className="text-[11px] font-mono text-slate-500 mt-0.5">
+                    {selectedProvider.str_number ? `STR: ${selectedProvider.str_number}` : ''}
+                    {selectedProvider.str_number && selectedProvider.sip_number ? ' • ' : ''}
+                    {selectedProvider.sip_number ? `SIP: ${selectedProvider.sip_number}` : ''}
+                  </p>
+                )}
               </div>
               <button
                 onClick={() => setSelectedProvider(null)}
@@ -726,12 +736,23 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                         className="w-4 h-4 mt-0.5 accent-emerald-700 shrink-0"
                       />
                       <span>
-                        Saya menyetujui tindakan keperawatan/terapi dilakukan di rumah dengan pendamping keluarga, serta pembatalan gratis hanya sebelum nakes berangkat.
+                        Saya menyetujui tindakan keperawatan/terapi dilakukan di rumah dengan pendamping keluarga, menjaga keamanan lingkungan rumah untuk nakes, dan hanya memberikan PIN 4-digit saat nakes sudah tiba secara fisik.
                       </span>
                     </label>
                   </div>
                   );
                 })()}
+
+                <div>
+                  <label className="block swiss-label mb-1">Riwayat Alergi Obat / Makanan & Obat Rutin</label>
+                  <input
+                    type="text"
+                    value={allergiesInfo}
+                    onChange={(e) => setAllergiesInfo(e.target.value)}
+                    placeholder="cth: Alergi Amoksisilin / Tidak ada alergi (wajib jujur demi keselamatan)"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                  />
+                </div>
 
                 <div>
                   <label className="block swiss-label mb-1">Keluhan Utama / Kebutuhan Layanan *</label>
@@ -743,6 +764,13 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                     placeholder="Jelaskan keluhan atau tindakan yang dibutuhkan..."
                     className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
                   />
+                </div>
+
+                <div className="p-3 bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
+                  <strong className="uppercase tracking-wider text-slate-800 block mb-0.5">
+                    Hak & Kewajiban Pasien
+                  </strong>
+                  Anda berhak atas transparansi tarif, informasi STR/SIP nakes, dan resume medis; serta wajib memberikan keterangan keluhan/alergi secara jujur, menepati jadwal, dan menyelesaikan tagihan sesuai rincian.
                 </div>
 
                 <button

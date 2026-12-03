@@ -1,11 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Navbar from './components/Navbar';
 import PublicDirectory from './components/PublicDirectory';
 import PatientDashboard from './components/PatientDashboard';
 import ProviderDashboard from './components/ProviderDashboard';
 import ClinicalCopilotView from './components/ClinicalCopilotView';
 import AuthModal from './components/AuthModal';
-import { getSavedAuth, clearAuthSession, apiGetMe, saveAuthSession } from './services/api';
+import {
+  getSavedAuth,
+  clearAuthSession,
+  apiGetMe,
+  saveAuthSession,
+  apiGetNotifications,
+  apiMarkNotificationRead,
+  apiMarkAllNotificationsRead
+} from './services/api';
 
 export default function App() {
   const [auth, setAuth] = useState(() => getSavedAuth());
@@ -13,6 +21,19 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [pendingBookingForCopilot, setPendingBookingForCopilot] = useState(null);
   const [pendingInvoiceBookingId, setPendingInvoiceBookingId] = useState(null);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const loadNotifications = useCallback(async () => {
+    if (!getSavedAuth()?.access_token) return;
+    try {
+      const res = await apiGetNotifications();
+      setNotifications(res.notifications || []);
+      setUnreadCount(res.unreadCount || 0);
+    } catch {
+      // Non-blocking background sync
+    }
+  }, []);
 
   // Validasi token tersimpan saat aplikasi dimuat
   useEffect(() => {
@@ -29,12 +50,54 @@ export default function App() {
         };
         saveAuthSession(nextAuth);
         setAuth(nextAuth);
+        loadNotifications();
       })
       .catch(() => {
         clearAuthSession();
         setAuth(null);
       });
-  }, []);
+  }, [loadNotifications]);
+
+  // Sinkronisasi berkala pusat notifikasi untuk semua user yang login
+  useEffect(() => {
+    if (!auth?.user) return undefined;
+    loadNotifications();
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadNotifications();
+      }
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [auth?.user, activeTab, loadNotifications]);
+
+  const handleMarkNotificationRead = async (id) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
+    setUnreadCount((prev) => Math.max(0, prev - 1));
+    try {
+      await apiMarkNotificationRead(id);
+    } catch {
+      loadNotifications();
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    setUnreadCount(0);
+    try {
+      await apiMarkAllNotificationsRead();
+    } catch {
+      loadNotifications();
+    }
+  };
+
+  const handleProfileUpdated = (updatedProfile) => {
+    setAuth((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, profile: updatedProfile };
+      saveAuthSession({ ...getSavedAuth(), ...next });
+      return next;
+    });
+  };
 
   const handleAuthSuccess = (res) => {
     const nextAuth = {
@@ -58,6 +121,8 @@ export default function App() {
   const handleLogout = () => {
     clearAuthSession();
     setAuth(null);
+    setNotifications([]);
+    setUnreadCount(0);
     setActiveTab('directory');
   };
 
@@ -82,6 +147,11 @@ export default function App() {
         auth={auth}
         onOpenAuth={() => setIsAuthOpen(true)}
         onLogout={handleLogout}
+        notifications={notifications}
+        unreadCount={unreadCount}
+        onRefreshNotifications={loadNotifications}
+        onMarkNotificationRead={handleMarkNotificationRead}
+        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
       />
 
       <div className="flex-1 flex flex-col min-w-0 w-full">
@@ -90,13 +160,18 @@ export default function App() {
             auth={auth}
             onOpenAuth={() => setIsAuthOpen(true)}
             onBookingCreated={() => {
+              loadNotifications();
               if (role === 'patient') setActiveTab('patient');
             }}
           />
         )}
 
         {activeTab === 'patient' && role === 'patient' && (
-          <PatientDashboard />
+          <PatientDashboard
+            auth={auth}
+            onProfileUpdated={handleProfileUpdated}
+            onRefreshNotifications={loadNotifications}
+          />
         )}
 
         {activeTab === 'provider' && isPractitioner && (
