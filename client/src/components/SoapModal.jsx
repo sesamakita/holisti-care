@@ -246,57 +246,75 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
             <p className="text-slate-800 leading-relaxed whitespace-pre-wrap font-medium">{soapReport.assessment}</p>
           </div>
 
-          {/* [P] PLAN - 4 PILAR TERPADU */}
+          {/* [P] PLAN - ADAPTIF / 4 PILAR */}
+          {(() => {
+            const hasFarmasi = Boolean(integratif?.farmasi);
+            const hasBekam = Boolean(integratif?.bekam);
+            const hasAkupunktur = Boolean(integratif?.akupunktur);
+            const hasHerbal = Boolean(integratif?.herbal);
+            const availablePillarCount = [hasFarmasi, hasBekam, hasAkupunktur, hasHerbal].filter(Boolean).length;
+
+            return (
           <div className="p-4 rounded-none bg-slate-50/90 border border-slate-200 space-y-4 shadow-2xs">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2 font-bold text-amber-800 text-xs uppercase tracking-wider">
                 <span className="w-5 h-5 rounded-none bg-amber-200 flex items-center justify-center text-amber-900 font-black">P</span>
-                Plan (Rencana Tatalaksana 4-Pilar Integratif)
+                {availablePillarCount >= 3
+                  ? 'Plan (Rencana Tatalaksana 4-Pilar Integratif)'
+                  : 'Plan (Rencana Tatalaksana Klinis Adaptif)'}
               </div>
 
-              {/* Tab Selector untuk Filter Terapi */}
-              {integratif && (
-                <div className="flex items-center gap-1 bg-white p-1 rounded-none border border-slate-200 text-xs font-medium print:hidden">
+              {/* Tab Selector hanya tampil untuk pilar yang tersedia */}
+              {availablePillarCount > 1 && (
+                <div className="flex flex-wrap items-center gap-1 bg-white p-1 rounded-none border border-slate-200 text-xs font-medium print:hidden">
                   <button
                     onClick={() => setActiveTab('all')}
                     className={`px-2.5 py-1 rounded-none transition-all cursor-pointer ${
                       activeTab === 'all' ? 'bg-slate-800 text-white shadow-2xs' : 'text-slate-600 hover:bg-slate-100'
                     }`}
                   >
-                    Semua Pilar
+                    Semua ({availablePillarCount})
                   </button>
-                  <button
-                    onClick={() => setActiveTab('farmasi')}
-                    className={`px-2.5 py-1 rounded-none transition-all cursor-pointer flex items-center gap-1 ${
-                      activeTab === 'farmasi' ? 'bg-blue-600 text-white shadow-2xs' : 'text-blue-700 hover:bg-blue-50'
-                    }`}
-                  >
-                    <Pill className="w-3 h-3" /> Farmasi
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('bekam')}
-                    className={`px-2.5 py-1 rounded-none transition-all cursor-pointer flex items-center gap-1 ${
-                      activeTab === 'bekam' ? 'bg-rose-600 text-white shadow-2xs' : 'text-rose-700 hover:bg-rose-50'
-                    }`}
-                  >
-                    <Activity className="w-3 h-3" /> Bekam
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('akupunktur')}
-                    className={`px-2.5 py-1 rounded-none transition-all cursor-pointer flex items-center gap-1 ${
-                      activeTab === 'akupunktur' ? 'bg-purple-600 text-white shadow-2xs' : 'text-purple-700 hover:bg-purple-50'
-                    }`}
-                  >
-                    <Sparkles className="w-3 h-3" /> Akupunktur
-                  </button>
-                  <button
-                    onClick={() => setActiveTab('herbal')}
-                    className={`px-2.5 py-1 rounded-none transition-all cursor-pointer flex items-center gap-1 ${
-                      activeTab === 'herbal' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-emerald-700 hover:bg-emerald-50'
-                    }`}
-                  >
-                    <Leaf className="w-3 h-3" /> Herbal
-                  </button>
+                  {hasFarmasi && (
+                    <button
+                      onClick={() => setActiveTab('farmasi')}
+                      className={`px-2.5 py-1 rounded-none transition-all cursor-pointer flex items-center gap-1 ${
+                        activeTab === 'farmasi' ? 'bg-blue-600 text-white shadow-2xs' : 'text-blue-700 hover:bg-blue-50'
+                      }`}
+                    >
+                      <Pill className="w-3 h-3" /> Farmasi
+                    </button>
+                  )}
+                  {hasBekam && (
+                    <button
+                      onClick={() => setActiveTab('bekam')}
+                      className={`px-2.5 py-1 rounded-none transition-all cursor-pointer flex items-center gap-1 ${
+                        activeTab === 'bekam' ? 'bg-rose-600 text-white shadow-2xs' : 'text-rose-700 hover:bg-rose-50'
+                      }`}
+                    >
+                      <Activity className="w-3 h-3" /> Bekam
+                    </button>
+                  )}
+                  {hasAkupunktur && (
+                    <button
+                      onClick={() => setActiveTab('akupunktur')}
+                      className={`px-2.5 py-1 rounded-none transition-all cursor-pointer flex items-center gap-1 ${
+                        activeTab === 'akupunktur' ? 'bg-purple-600 text-white shadow-2xs' : 'text-purple-700 hover:bg-purple-50'
+                      }`}
+                    >
+                      <Sparkles className="w-3 h-3" /> Akupunktur
+                    </button>
+                  )}
+                  {hasHerbal && (
+                    <button
+                      onClick={() => setActiveTab('herbal')}
+                      className={`px-2.5 py-1 rounded-none transition-all cursor-pointer flex items-center gap-1 ${
+                        activeTab === 'herbal' ? 'bg-emerald-600 text-white shadow-2xs' : 'text-emerald-700 hover:bg-emerald-50'
+                      }`}
+                    >
+                      <Leaf className="w-3 h-3" /> Herbal
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -641,6 +659,8 @@ Waktu Resume: ${new Date().toLocaleString('id-ID')}
             )}
 
           </div>
+            );
+          })()}
         </div>
 
         {/* Footer */}

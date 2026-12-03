@@ -85,6 +85,7 @@ export default function ClinicalCopilotView({
   const [preselectedPatientForTriage, setPreselectedPatientForTriage] = useState(null);
   const [isPatientsOpen, setIsPatientsOpen] = useState(false);
   const [soapReport, setSoapReport] = useState(null);
+  const [therapyMode, setTherapyMode] = useState('adaptive'); // 'adaptive' | 'integrative'
 
   // Mobile/Tablet view switcher: 'chat' | 'panel'
   const [mobilePane, setMobilePane] = useState('chat');
@@ -190,7 +191,7 @@ export default function ClinicalCopilotView({
     setErrorMessage(null);
 
     try {
-      const res = await apiConcludeSession(sessionId);
+      const res = await apiConcludeSession(sessionId, therapyMode);
       setSoapReport(res.soapReport);
       setIsLocked(Boolean(res.isLocked));
       setLockedAt(res.lockedAt || null);
@@ -273,8 +274,21 @@ export default function ClinicalCopilotView({
     }
   };
 
-  const handleOpenSoapDirectly = (report) => {
-    setSoapReport(report);
+  const handleOpenSoapDirectly = (sessionOrReport) => {
+    if (!sessionOrReport) return;
+    if (sessionOrReport.soap_report || sessionOrReport.soapReport) {
+      setSessionId(sessionOrReport.id || sessionOrReport.sessionId || null);
+      setActiveBookingId(sessionOrReport.booking_id || sessionOrReport.bookingId || null);
+      setIsLocked(Boolean(sessionOrReport.is_locked || sessionOrReport.isLocked));
+      setLockedAt(sessionOrReport.locked_at || sessionOrReport.lockedAt || null);
+      setLockedBy(sessionOrReport.locked_by || sessionOrReport.lockedBy || null);
+      setAddendums(sessionOrReport.addendums || []);
+      setSoapReport(sessionOrReport.soap_report || sessionOrReport.soapReport);
+    } else {
+      setSoapReport(sessionOrReport);
+    }
+    setIsPatientsOpen(false);
+    setIsHistoryOpen(false);
     setIsSoapOpen(true);
   };
 
@@ -475,6 +489,8 @@ export default function ClinicalCopilotView({
             isConcluded={isConcluded}
             onConclude={handleConclude}
             loadingConclude={loadingConclude}
+            therapyMode={therapyMode}
+            onChangeTherapyMode={setTherapyMode}
           />
         </div>
       </main>

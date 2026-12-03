@@ -206,7 +206,7 @@ export default function HistoryModal({ isOpen, onClose, onSelectSession, onOpenS
                   <div className="flex items-center gap-2 shrink-0">
                     {hasSoap && (
                       <button
-                        onClick={() => onOpenSoapForSession(item.soap_report)}
+                        onClick={() => onOpenSoapForSession(item)}
                         className="px-2.5 py-1.5 text-xs font-semibold rounded-none bg-blue-600 hover:bg-blue-700 text-white shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
                       >
                         <FileText className="w-3.5 h-3.5" />

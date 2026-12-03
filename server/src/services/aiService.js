@@ -1,5 +1,5 @@
 import OpenAI from 'openai';
-import { SYSTEM_ANAMNESIS_PROMPT, SYSTEM_SOAP_PROMPT, getSoapRoleGuidance } from './promptTemplates.js';
+import { SYSTEM_ANAMNESIS_PROMPT, buildSoapPrompt } from './promptTemplates.js';
 
 /**
  * Membuat instance OpenAI client murni dari environment variable server (Vercel / .env admin)
@@ -51,13 +51,17 @@ export async function processAnamnesisTurn({ conversationHistory, patientRespons
   const model = process.env.AI_MODEL || 'gemini-2.5-flash';
 
   const contextText = buildClinicalContextText(patientProfile, vitalSigns);
+  const recentHistory =
+    conversationHistory.length > 12
+      ? [conversationHistory[0], ...conversationHistory.slice(-11)]
+      : conversationHistory;
 
   const messages = [
     { 
       role: 'system', 
       content: contextText ? `${SYSTEM_ANAMNESIS_PROMPT}\n\n${contextText}` : SYSTEM_ANAMNESIS_PROMPT 
     },
-    ...conversationHistory.map((msg) => ({
+    ...recentHistory.map((msg) => ({
       role: msg.role,
       content: typeof msg.content === 'string' ? msg.content : JSON.stringify(msg.content)
     })),
@@ -71,6 +75,7 @@ export async function processAnamnesisTurn({ conversationHistory, patientRespons
     model: model,
     messages: messages,
     temperature: 0.2, // Rendah untuk konsistensi & penalaran medis terarah
+    max_tokens: 900,
     response_format: { type: 'json_object' }
   });
 
@@ -80,15 +85,21 @@ export async function processAnamnesisTurn({ conversationHistory, patientRespons
 }
 
 /**
- * Menghasilkan Resume Medis lengkap (format SOAP)
+ * Menghasilkan Resume Medis lengkap (format SOAP adaptif atau integratif 4 pilar)
  */
-export async function generateSoapReport({ conversationHistory, patientProfile, vitalSigns, providerKind = null }) {
+export async function generateSoapReport({
+  conversationHistory,
+  patientProfile,
+  vitalSigns,
+  providerKind = null,
+  therapyMode = 'adaptive'
+}) {
   const client = getClient();
   const model = process.env.AI_MODEL || 'gemini-2.5-flash';
 
   const contextText = buildClinicalContextText(patientProfile, vitalSigns);
-  const roleGuidance = getSoapRoleGuidance(providerKind);
-  const systemPrompt = [SYSTEM_SOAP_PROMPT, roleGuidance, contextText].filter(Boolean).join('\n\n');
+  const promptBody = buildSoapPrompt({ providerKind, therapyMode });
+  const systemPrompt = [promptBody, contextText].filter(Boolean).join('\n\n');
 
   const messages = [
     {
@@ -105,6 +116,7 @@ export async function generateSoapReport({ conversationHistory, patientProfile, 
     model: model,
     messages: messages,
     temperature: 0.2,
+    max_tokens: therapyMode === 'integrative' ? 2600 : 1500,
     response_format: { type: 'json_object' }
   });
 

@@ -66,7 +66,7 @@ export async function fetchPatientDetail(patientId, { db = supabase } = {}) {
 
     const { data: sessions, error: sError } = await db
       .from('consultation_sessions')
-      .select('id, created_at, chief_complaint, turn, urgency_level, is_concluded, vital_signs, soap_report')
+      .select('id, created_at, chief_complaint, turn, urgency_level, is_concluded, is_locked, locked_at, locked_by, addendums, booking_id, vital_signs, soap_report')
       .eq('patient_id', patientId)
       .order('created_at', { ascending: false });
 

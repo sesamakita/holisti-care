@@ -307,10 +307,10 @@ export async function apiSendMessage(sessionId, patientResponse) {
   });
 }
 
-export async function apiConcludeSession(sessionId) {
+export async function apiConcludeSession(sessionId, therapyMode = 'adaptive') {
   return requestJson(`${API_BASE}/conclude`, {
     method: 'POST',
-    body: JSON.stringify({ sessionId })
+    body: JSON.stringify({ sessionId, therapyMode })
   });
 }
 

@@ -304,11 +304,14 @@ export async function concludeSession(req, res) {
       });
     }
 
+    const therapyMode = req.body?.therapyMode === 'integrative' ? 'integrative' : 'adaptive';
+
     const soapReport = await generateSoapReport({
       conversationHistory: session.history,
       patientProfile: session.patientInfo,
       vitalSigns: session.vitalSigns,
-      providerKind: req.provider?.provider_kind || null
+      providerKind: req.provider?.provider_kind || null,
+      therapyMode
     });
 
     session.isConcluded = true;

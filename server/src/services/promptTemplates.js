@@ -132,15 +132,43 @@ FORMAT KELUARAN (WAJIB JSON MURNI TANPA MARKDOWN TAMBAHAN):
 }
 `;
 
-export function getSoapRoleGuidance(providerKind) {
+export function getSoapRoleGuidance(providerKind, therapyMode = 'adaptive') {
+  const isIntegrative = therapyMode === 'integrative';
+
+  if (isIntegrative) {
+    switch (providerKind) {
+      case 'nurse_homecare':
+        return '[MODE INTEGRATIF LENGKAP • PERAWAT HOMECARE] Isi seluruh 4 pilar terapi integratif dan tekankan asuhan keperawatan di rumah pada "asuhanProfesi" sesuai batas kewenangan keperawatan.';
+      case 'midwife_homecare':
+        return '[MODE INTEGRATIF LENGKAP • BIDAN HOMECARE] Isi seluruh 4 pilar terapi integratif dan tekankan asuhan kebidanan berbasis WHO pada "asuhanProfesi".';
+      case 'therapy':
+        return '[MODE INTEGRATIF LENGKAP • KLINIK TERAPI] Isi seluruh 4 pilar terapi integratif beserta titik bekam/akupunktur presisi dan herbal rasional.';
+      default:
+        return '[MODE INTEGRATIF LENGKAP • DOKTER / KLINIK] Isi seluruh 4 pilar terapi integratif (farmasi, bekam, akupunktur, herbal) beserta aturan interaksi obat.';
+    }
+  }
+
   switch (providerKind) {
     case 'nurse_homecare':
-      return '[KONTEKS PROFESI: PERAWAT HOMECARE LOKAL] Fokuskan bagian "asuhanProfesi" dan Plan pada asuhan keperawatan di rumah (misal: perawatan luka modern/moist wound healing, pemantauan tanda vital, edukasi pendamping keluarga, pencegahan infeksi, dan batasan kewenangan keperawatan — hindari meresepkan obat keras tanpa instruksi dokter).';
+      return '[MODE ADAPTIF HEMAT TOKEN • PERAWAT HOMECARE] Fokus pada asuhan keperawatan di rumah ("asuhanProfesi": perawatan luka/tanda vital/edukasi keluarga), "keamananInteraksi", "edukasiPasien", "kriteriaRujukan", dan "patientSummary". WAJIB set "terapiIntegratif.farmasi": null, "terapiIntegratif.bekam": null, "terapiIntegratif.akupunktur": null, "terapiIntegratif.herbal": null agar ringkas, cepat, dan sesuai kewenangan keperawatan.';
     case 'midwife_homecare':
-      return '[KONTEKS PROFESI: BIDAN HOMECARE LOKAL] Fokuskan bagian "asuhanProfesi" dan Plan pada asuhan kebidanan berbasis bukti WHO (pemantauan kehamilan/ANC, masa nifas, konseling laktasi/ASI, perawatan bayi baru lahir/tali pusat, skrining tanda bahaya ibu & bayi).';
+      return '[MODE ADAPTIF HEMAT TOKEN • BIDAN HOMECARE] Fokus pada asuhan kebidanan WHO ("asuhanProfesi": ANC/nifas/laktasi/perawatan bayi), "keamananInteraksi", "edukasiPasien", "kriteriaRujukan", dan "patientSummary". WAJIB set "terapiIntegratif.farmasi": null, "terapiIntegratif.bekam": null, "terapiIntegratif.akupunktur": null, "terapiIntegratif.herbal": null agar ringkas dan cepat.';
     case 'therapy':
-      return '[KONTEKS PROFESI: KLINIK TERAPI & HOLISTIK] Fokuskan bagian "asuhanProfesi" dan Plan pada terapi fisik/komplementer berbasis bukti (fisioterapi/latihan terstruktur, terapi manual, bekam, akupunktur, akupresur, fitofarmaka, dan pendekatan mind-body seperti latihan napas/MBSR).';
+      return '[MODE ADAPTIF HEMAT TOKEN • KLINIK TERAPI HOLISTIK] Fokus pada "terapiIntegratif.bekam", "terapiIntegratif.akupunktur", "terapiIntegratif.herbal", "asuhanProfesi" (fisioterapi/terapi manual/akupresur/napas), "keamananInteraksi", dan "patientSummary". Set "terapiIntegratif.farmasi": null (karena tidak meresepkan obat keras kimia).';
     default:
-      return '[KONTEKS PROFESI: DOKTER / KLINIK / PRAKTEK RUMAHAN] Sajikan tatalaksana kedokteran integratif lengkap (medis konvensional, rehabilitasi/fisioterapi jika relevan, bekam, akupunktur, dan fitofarmaka beserta aturan interaksi obat).';
+      return '[MODE ADAPTIF HEMAT TOKEN • DOKTER / KLINIK] Fokus pada "terapiIntegratif.farmasi", "diagnostik", "terapiAwal", "keamananInteraksi", "asuhanProfesi", "edukasiPasien", "kriteriaRujukan", dan "patientSummary". Set "terapiIntegratif.bekam": null, "terapiIntegratif.akupunktur": null, dan "terapiIntegratif.herbal": null agar respons jauh lebih cepat dan hemat kredit AI.';
   }
+}
+
+export function buildSoapPrompt({ providerKind = null, therapyMode = 'adaptive' } = {}) {
+  const roleInstruction = getSoapRoleGuidance(providerKind, therapyMode);
+  const modeHeader =
+    therapyMode === 'integrative'
+      ? SYSTEM_SOAP_PROMPT
+      : SYSTEM_SOAP_PROMPT.replace(
+          'Anda WAJIB menyajikan rencana terapi terintegrasi 4 Pilar Terpadu yang mencakup pengobatan medis modern, terapi komplementer tradisional berbasis bukti (bekam & akupunktur), serta fitofarmaka/herbal',
+          'Sesuaikan blok "plan.terapiIntegratif" secara ADAPTIF sesuai instruksi profesi di bawah ini; pilar yang tidak relevan dengan profesi WAJIB diisi null agar ringkas, cepat, dan hemat token'
+        );
+
+  return `${modeHeader}\n\n${roleInstruction}`;
 }

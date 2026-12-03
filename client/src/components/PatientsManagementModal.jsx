@@ -155,27 +155,27 @@ export default function PatientsManagementModal({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-3 md:p-4 overflow-y-auto">
-      <div className="bg-white rounded-none shadow-2xl w-full max-w-5xl overflow-hidden border border-slate-200 my-6 animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-2 sm:p-4 overflow-y-auto">
+      <div className="bg-white rounded-none shadow-2xl w-full max-w-5xl overflow-hidden border border-slate-200 my-auto animate-in fade-in zoom-in-95 duration-150 flex flex-col max-h-[92vh]">
         
         {/* Header Modal */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/90 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-none bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 border-b border-slate-200 bg-slate-50/90 shrink-0 gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-none bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
               <Users className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-slate-800">Manajemen Data Pasien & Rekam Medis</h2>
-                <span className="px-2 py-0.5 text-[10px] font-bold bg-indigo-100 text-indigo-800 rounded-none border border-indigo-200 uppercase tracking-wider">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm sm:text-base font-bold text-slate-800 truncate">Manajemen Data Pasien & Rekam Medis</h2>
+                <span className="px-2 py-0.5 text-[10px] font-bold bg-indigo-100 text-indigo-800 rounded-none border border-indigo-200 uppercase tracking-wider shrink-0">
                   Master Database
                 </span>
               </div>
-              <p className="text-xs text-slate-500">Kelola identitas, faktor ergonomi pekerjaan, dan riwayat kunjungan berkala</p>
+              <p className="text-xs text-slate-500 truncate">Kelola identitas, faktor ergonomi pekerjaan, dan riwayat kunjungan berkala</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               onClick={openNewForm}
               className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-none shadow-2xs transition-colors cursor-pointer"
@@ -193,136 +193,139 @@ export default function PatientsManagementModal({
           </div>
         </div>
 
-        {/* Form Tambah / Edit Pasien (Modal Inline) */}
-        {showAddForm && (
-          <div className="p-4 bg-indigo-50/60 border-b border-indigo-100 text-xs shrink-0 animate-in slide-in-from-top-2">
-            <div className="flex items-center justify-between mb-3">
-              <span className="font-bold text-indigo-900 text-sm">
-                {formData.id ? `Edit Data Pasien (${formData.no_rm})` : 'Pendaftaran Pasien Baru'}
-              </span>
-              <button
-                onClick={() => setShowAddForm(false)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSavePatient} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Nama Pasien *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Nama Lengkap"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Usia & Gender</label>
-                <div className="flex gap-2">
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder="Usia"
-                    value={formData.age}
-                    onChange={(e) => setFormData({ ...formData, age: e.target.value })}
-                    className="w-20 px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                  <select
-                    value={formData.gender}
-                    onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
-                    className="flex-1 px-2 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  >
-                    <option value="L">Laki-laki</option>
-                    <option value="P">Perempuan</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">No. HP / WhatsApp</label>
-                <input
-                  type="text"
-                  placeholder="0812xxxx"
-                  value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Pekerjaan / Aktivitas</label>
-                <input
-                  type="text"
-                  placeholder="Supir, Staff IT, Buruh, IRT"
-                  value={formData.occupation}
-                  onChange={(e) => setFormData({ ...formData, occupation: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1">Alamat Domisili</label>
-                <input
-                  type="text"
-                  placeholder="Alamat lengkap pasien"
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 block mb-1">Riwayat Alergi Obat</label>
-                <input
-                  type="text"
-                  placeholder="Alergi Penisilin, dll."
-                  value={formData.allergies}
-                  onChange={(e) => setFormData({ ...formData, allergies: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div className="sm:col-span-2">
-                <label className="font-semibold text-slate-700 block mb-1">Riwayat Penyakit Kronis</label>
-                <input
-                  type="text"
-                  placeholder="Maag, Hipertensi, Asma, Diabetes"
-                  value={formData.chronic_conditions}
-                  onChange={(e) => setFormData({ ...formData, chronic_conditions: e.target.value })}
-                  className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-
-              <div className="sm:col-span-3 flex justify-end gap-2 pt-2">
+        {/* Scrollable Modal Body Wrapper */}
+        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto md:overflow-hidden">
+          {/* Form Tambah / Edit Pasien (Scrollable on smaller screens!) */}
+          {showAddForm && (
+            <div className="p-4 bg-indigo-50/60 border-b border-indigo-200 text-xs shrink-0 md:max-h-[48vh] md:overflow-y-auto animate-in slide-in-from-top-2">
+              <div className="flex items-center justify-between mb-3">
+                <span className="font-bold text-indigo-900 text-sm">
+                  {formData.id ? `Edit Data Pasien (${formData.no_rm})` : 'Pendaftaran Pasien Baru'}
+                </span>
                 <button
                   type="button"
                   onClick={() => setShowAddForm(false)}
-                  className="px-3 py-1.5 rounded-none bg-slate-200 text-slate-700 hover:bg-slate-300 font-semibold cursor-pointer"
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
                 >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-4 py-1.5 rounded-none bg-indigo-600 text-white hover:bg-indigo-700 font-bold shadow-xs cursor-pointer"
-                >
-                  {saving ? 'Menyimpan...' : formData.id ? 'Simpan Perubahan' : 'Simpan Data Pasien'}
+                  <X className="w-4 h-4" />
                 </button>
               </div>
-            </form>
-          </div>
-        )}
 
-        {/* Content Body: 2 Kolom (Kiri: Daftar Pasien, Kanan: Detail Pasien & Kunjungan) */}
-        <div className="flex-1 grid grid-cols-1 md:grid-cols-12 overflow-hidden min-h-[380px]">
-          
-          {/* Kolom Kiri: List Pasien & Search */}
-          <div className="md:col-span-5 border-r border-slate-200 flex flex-col bg-slate-50/50">
+              <form onSubmit={handleSavePatient} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Nama Pasien *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nama Lengkap"
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Usia & Gender</label>
+                  <div className="flex gap-2">
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder="Usia"
+                      value={formData.age}
+                      onChange={(e) => setFormData({ ...formData, age: e.target.value })}
+                      className="w-20 px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <select
+                      value={formData.gender}
+                      onChange={(e) => setFormData({ ...formData, gender: e.target.value })}
+                      className="flex-1 px-2 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="L">Laki-laki</option>
+                      <option value="P">Perempuan</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">No. HP / WhatsApp</label>
+                  <input
+                    type="text"
+                    placeholder="0812xxxx"
+                    value={formData.phone}
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Pekerjaan / Aktivitas</label>
+                  <input
+                    type="text"
+                    placeholder="Supir, Staff IT, Buruh, IRT"
+                    value={formData.occupation}
+                    onChange={(e) => setFormData({ ...formData, occupation: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="font-semibold text-slate-700 block mb-1">Alamat Domisili</label>
+                  <input
+                    type="text"
+                    placeholder="Alamat lengkap pasien"
+                    value={formData.address}
+                    onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="font-semibold text-slate-700 block mb-1">Riwayat Alergi Obat</label>
+                  <input
+                    type="text"
+                    placeholder="Alergi Penisilin, dll."
+                    value={formData.allergies}
+                    onChange={(e) => setFormData({ ...formData, allergies: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="font-semibold text-slate-700 block mb-1">Riwayat Penyakit Kronis</label>
+                  <input
+                    type="text"
+                    placeholder="Maag, Hipertensi, Asma, Diabetes"
+                    value={formData.chronic_conditions}
+                    onChange={(e) => setFormData({ ...formData, chronic_conditions: e.target.value })}
+                    className="w-full px-2.5 py-1.5 bg-white rounded-none border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div className="sm:col-span-3 flex justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddForm(false)}
+                    className="px-3 py-1.5 rounded-none bg-slate-200 text-slate-700 hover:bg-slate-300 font-semibold cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="px-4 py-1.5 rounded-none bg-indigo-600 text-white hover:bg-indigo-700 font-bold shadow-xs cursor-pointer"
+                  >
+                    {saving ? 'Menyimpan...' : formData.id ? 'Simpan Perubahan' : 'Simpan Data Pasien'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Content Body: 2 Kolom (Kiri: Daftar Pasien, Kanan: Detail Pasien & Kunjungan) */}
+          <div className="md:flex-1 md:min-h-0 grid grid-cols-1 md:grid-cols-12 md:overflow-hidden">
+            
+            {/* Kolom Kiri: List Pasien & Search */}
+            <div className="md:col-span-5 md:border-r border-b md:border-b-0 border-slate-200 flex flex-col bg-slate-50/50 min-h-0 max-h-[260px] md:max-h-none">
             <div className="p-3 border-b border-slate-200 bg-white">
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -491,7 +494,10 @@ export default function PatientsManagementModal({
                             })
                           : '-';
 
-                        const diagnosis = sess.soap_report?.assessment || 'Wawancara klinis';
+                        const rawAssessment = sess.soap_report?.assessment;
+                        const diagnosis = typeof rawAssessment === 'string'
+                          ? rawAssessment
+                          : (rawAssessment?.diagnosisKerja || 'Wawancara klinis');
                         const tensiStr = sess.vital_signs?.systolic && sess.vital_signs?.diastolic
                           ? `${sess.vital_signs.systolic}/${sess.vital_signs.diastolic} mmHg`
                           : null;
@@ -532,7 +538,7 @@ export default function PatientsManagementModal({
 
                               {sess.soap_report && (
                                 <button
-                                  onClick={() => onOpenSoapReport(sess.soap_report)}
+                                  onClick={() => onOpenSoapReport(sess)}
                                   className="px-2.5 py-1 text-xs font-semibold rounded-none bg-blue-600 hover:bg-blue-700 text-white transition-colors flex items-center gap-1 cursor-pointer shrink-0"
                                 >
                                   <FileText className="w-3 h-3" />
@@ -555,6 +561,7 @@ export default function PatientsManagementModal({
             )}
           </div>
 
+          </div>
         </div>
 
       </div>

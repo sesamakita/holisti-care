@@ -1,7 +1,15 @@
 import React from 'react';
 import { Activity, AlertTriangle, FileText, Sparkles, CheckCircle2 } from 'lucide-react';
 
-export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConcluded, onConclude, loadingConclude }) {
+export default function LiveSummaryPanel({
+  liveAnalysis,
+  urgencyLevel,
+  isConcluded,
+  onConclude,
+  loadingConclude,
+  therapyMode = 'adaptive',
+  onChangeTherapyMode
+}) {
   const {
     identifiedSymptoms = [],
     redFlagDetected = false,
@@ -124,7 +132,44 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
       </div>
 
       {/* Action Footer */}
-      <div className="p-4 border-t border-slate-200 bg-slate-50/80">
+      <div className="p-4 border-t border-slate-200 bg-slate-50/80 space-y-2.5">
+        {onChangeTherapyMode && (
+          <div className="space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 block">
+              Mode Kedalaman Terapi SOAP
+            </span>
+            <div className="grid grid-cols-2 border border-slate-300 divide-x divide-slate-300 text-[11px] font-bold">
+              <button
+                type="button"
+                onClick={() => onChangeTherapyMode('adaptive')}
+                className={`py-2 px-2 cursor-pointer transition-colors ${
+                  therapyMode === 'adaptive'
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                Sesuai Profesi (Cepat)
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeTherapyMode('integrative')}
+                className={`py-2 px-2 cursor-pointer transition-colors ${
+                  therapyMode === 'integrative'
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                Integratif (4 Pilar)
+              </button>
+            </div>
+            <p className="text-[10px] text-slate-500 leading-snug">
+              {therapyMode === 'adaptive'
+                ? 'Hemat kredit AI & lebih cepat (hanya pilar sesuai profesi Anda).'
+                : 'Hasilkan Farmasi + Bekam + Akupunktur + Herbal lengkap (token lebih besar).'}
+            </p>
+          </div>
+        )}
+
         <button
           onClick={onConclude}
           disabled={loadingConclude}
@@ -133,7 +178,7 @@ export default function LiveSummaryPanel({ liveAnalysis, urgencyLevel, isConclud
           <FileText className="w-4 h-4" />
           <span>{loadingConclude ? 'Menyusun Resume SOAP...' : 'Buat Resume Medis (SOAP)'}</span>
         </button>
-        <p className="text-[10px] text-center text-slate-400 mt-2">
+        <p className="text-[10px] text-center text-slate-400">
           Dapat diklik sewaktu-waktu jika nakes merasa data sudah cukup.
         </p>
       </div>
