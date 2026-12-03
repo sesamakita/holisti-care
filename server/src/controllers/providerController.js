@@ -327,7 +327,15 @@ export async function updateBookingStatus(req, res) {
   try {
     const provider = await ensureMyProvider(req);
     const { id } = req.params;
-    const { status, notes, rejection_reason, checkin_pin, consultation_session_id } = req.body || {};
+    const {
+      status,
+      notes,
+      rejection_reason,
+      checkin_pin,
+      consultation_session_id,
+      scheduled_date,
+      scheduled_time
+    } = req.body || {};
 
     const { data: existing, error: fetchErr } = await req.db
       .from('bookings')
@@ -340,6 +348,14 @@ export async function updateBookingStatus(req, res) {
       return res.status(404).json({ success: false, message: 'Data booking tidak ditemukan.' });
     }
 
+    const isCounterReschedule = Boolean(scheduled_date && scheduled_time);
+    if (isCounterReschedule && !['pending', 'accepted'].includes(existing.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Penyesuaian jadwal hanya dapat dilakukan pada booking Menunggu atau Diterima.'
+      });
+    }
+
     if (status === 'cancelled' && (!rejection_reason || !rejection_reason.trim())) {
       return res.status(400).json({
         success: false,
@@ -347,12 +363,18 @@ export async function updateBookingStatus(req, res) {
       });
     }
 
+    if (status === 'no_show' && !['accepted', 'on_the_way'].includes(existing.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Status Tidak Hadir (No-Show) hanya berlaku untuk jadwal Diterima atau Dalam Perjalanan.'
+      });
+    }
+
     if (
       status === 'in_progress' &&
       existing.booking_type === 'homecare_visit' &&
       existing.checkin_pin &&
-      checkin_pin &&
-      String(checkin_pin).trim() !== String(existing.checkin_pin).trim()
+      String(checkin_pin || '').trim() !== String(existing.checkin_pin).trim()
     ) {
       return res.status(400).json({
         success: false,
@@ -360,19 +382,24 @@ export async function updateBookingStatus(req, res) {
       });
     }
 
-    if (status === 'completed' && existing.booking_type === 'homecare_visit') {
+    if (status === 'completed') {
       const hasNotes = Boolean((notes !== undefined ? notes : existing.notes)?.trim());
       const hasSession = Boolean(consultation_session_id || existing.consultation_session_id);
       if (!hasNotes && !hasSession) {
         return res.status(400).json({
           success: false,
-          message: 'Kunjungan homecare wajib memiliki catatan tindakan/tanda vital atau sesi Co-Pilot sebelum diselesaikan.'
+          message: 'Kunjungan wajib memiliki catatan tindakan/edukasi pasien atau sesi Co-Pilot sebelum diselesaikan.'
         });
       }
     }
 
     const updatePayload = { updated_at: new Date().toISOString() };
     if (status) updatePayload.status = status;
+    if (isCounterReschedule) {
+      updatePayload.scheduled_date = scheduled_date;
+      updatePayload.scheduled_time = scheduled_time;
+      if (!status) updatePayload.status = 'accepted';
+    }
     if (notes !== undefined) updatePayload.notes = notes;
     if (rejection_reason !== undefined) updatePayload.rejection_reason = rejection_reason.trim() || null;
     if (consultation_session_id) updatePayload.consultation_session_id = consultation_session_id;
@@ -385,13 +412,24 @@ export async function updateBookingStatus(req, res) {
       .select('*, services(id, title, price, service_mode), invoices(id, invoice_number, total_amount, payment_status, payment_method)')
       .single();
 
-    if (error) throw error;
+    if (error) {
+      if (error.message && error.message.includes('bookings_status_check')) {
+        return res.status(400).json({
+          success: false,
+          message: 'Status no_show belum aktif di constraint database. Jalankan migrasi SQL schema.sql terbaru.'
+        });
+      }
+      throw error;
+    }
 
-    if (existing.patient_user_id && status) {
+    if (existing.patient_user_id && (status || isCounterReschedule)) {
+      const finalStatus = updatePayload.status || status;
       const statusMessages = {
         accepted: {
-          title: 'Booking Anda Diterima',
-          message: `${provider.name} menerima jadwal ${existing.scheduled_date} (${existing.scheduled_time} WIB)${existing.queue_number ? ` dengan antrean ${existing.queue_number}` : ''}.`
+          title: isCounterReschedule ? 'Jadwal Disesuaikan Penyedia' : 'Booking Anda Diterima',
+          message: isCounterReschedule
+            ? `${provider.name} menyesuaikan jadwal Anda ke ${scheduled_date} pukul ${scheduled_time} WIB.${notes ? ` Catatan: ${notes}` : ''}`
+            : `${provider.name} menerima jadwal ${existing.scheduled_date} (${existing.scheduled_time} WIB)${existing.queue_number ? ` dengan antrean ${existing.queue_number}` : ''}.`
         },
         on_the_way: {
           title: 'Nakes Homecare Sedang Berangkat',
@@ -408,14 +446,18 @@ export async function updateBookingStatus(req, res) {
         cancelled: {
           title: 'Booking Dibatalkan Penyedia',
           message: `${provider.name} membatalkan/menolak jadwal. Alasan: ${rejection_reason?.trim() || 'Jadwal tidak tersedia.'}`
+        },
+        no_show: {
+          title: 'Kunjungan Ditandai Tidak Hadir',
+          message: `${provider.name} menandai jadwal ${existing.scheduled_date} sebagai Tidak Hadir (No-Show).${notes ? ` Catatan: ${notes}` : ''}`
         }
       };
 
-      const notifMeta = statusMessages[status];
+      const notifMeta = statusMessages[finalStatus];
       if (notifMeta) {
         await createNotification(req.db, {
           userId: existing.patient_user_id,
-          type: `booking_${status}`,
+          type: `booking_${finalStatus}`,
           title: notifMeta.title,
           message: notifMeta.message,
           targetTab: 'patient',
@@ -427,6 +469,70 @@ export async function updateBookingStatus(req, res) {
     return res.json({ success: true, booking: data });
   } catch (err) {
     console.error('updateBookingStatus error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function replyBookingReview(req, res) {
+  try {
+    const provider = await ensureMyProvider(req);
+    const { id } = req.params;
+    const { reply } = req.body || {};
+
+    if (!reply || !reply.trim()) {
+      return res.status(400).json({ success: false, message: 'Isi balasan ulasan tidak boleh kosong.' });
+    }
+
+    const { data: existing } = await req.db
+      .from('bookings')
+      .select('id, patient_user_id, patient_rating')
+      .eq('id', id)
+      .eq('provider_id', provider.id)
+      .maybeSingle();
+
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Data booking tidak ditemukan.' });
+    }
+    if (!existing.patient_rating) {
+      return res.status(400).json({ success: false, message: 'Booking ini belum memiliki ulasan pasien.' });
+    }
+
+    const { data, error } = await req.db
+      .from('bookings')
+      .update({
+        provider_reply: reply.trim(),
+        provider_replied_at: new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      })
+      .eq('id', id)
+      .eq('provider_id', provider.id)
+      .select('*, services(id, title, price, service_mode), invoices(id, invoice_number, total_amount, payment_status, payment_method)')
+      .single();
+
+    if (error) {
+      if (error.message && error.message.includes('provider_reply')) {
+        return res.status(400).json({
+          success: false,
+          message: 'Kolom provider_reply belum ada di tabel bookings Supabase. Jalankan migrasi SQL schema.sql terbaru.'
+        });
+      }
+      throw error;
+    }
+
+    if (existing.patient_user_id) {
+      await createNotification(req.db, {
+        userId: existing.patient_user_id,
+        type: 'review_replied',
+        title: `${provider.name} Membalas Ulasan Anda`,
+        message: `"${reply.trim()}"`,
+        targetTab: 'patient',
+        bookingId: existing.id
+      });
+    }
+
+    return res.json({ success: true, booking: data });
+  } catch (err) {
+    console.error('replyBookingReview error:', err);
     return res.status(500).json({ success: false, message: err.message });
   }
 }

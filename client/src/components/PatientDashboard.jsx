@@ -440,6 +440,13 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                       </div>
                     )}
 
+                    {b.provider_reply && (
+                      <div className="p-2.5 bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950">
+                        <strong className="uppercase tracking-wider text-emerald-800 mr-1">Balasan Penyedia Jasa:</strong>
+                        {b.provider_reply}
+                      </div>
+                    )}
+
                     {/* Resume Medis + Invoice + Ulasan Action Row */}
                     {(summary || inv || b.status === 'completed') && (
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200 text-xs">

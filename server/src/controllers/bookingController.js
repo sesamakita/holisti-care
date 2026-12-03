@@ -53,12 +53,21 @@ export async function createBooking(req, res) {
 
     const { data: provider, error: provError } = await req.db
       .from('providers')
-      .select('id, owner_id, name, provider_kind, schedule_info, homecare_fee')
+      .select('id, owner_id, name, provider_kind, schedule_info, homecare_fee, is_active')
       .eq('id', provider_id)
       .single();
 
     if (provError || !provider) {
       return res.status(404).json({ success: false, message: 'Penyedia layanan tidak ditemukan.' });
+    }
+
+    if (provider.is_active === false) {
+      return res.status(400).json({
+        success: false,
+        message:
+          provider.schedule_info?.closed_reason ||
+          'Praktek penyedia layanan ini sedang tutup sementara. Silakan pilih jadwal atau penyedia lain.'
+      });
     }
 
     const isDedicatedHomecare =
@@ -133,6 +142,23 @@ export async function createBooking(req, res) {
     }
 
     const targetDate = scheduled_date || getJakartaDateString();
+
+    const dailyQuota = Number(provider.schedule_info?.daily_quota) || 0;
+    if (dailyQuota > 0) {
+      const { count } = await req.db
+        .from('bookings')
+        .select('id', { count: 'exact', head: true })
+        .eq('provider_id', provider_id)
+        .eq('scheduled_date', targetDate)
+        .in('status', ['pending', 'accepted', 'on_the_way', 'in_progress', 'completed']);
+
+      if ((count || 0) >= dailyQuota) {
+        return res.status(400).json({
+          success: false,
+          message: `Kuota antrean harian (${dailyQuota} pasien) untuk tanggal ${targetDate} sudah penuh. Silakan pilih tanggal lain.`
+        });
+      }
+    }
 
     let queueNumber = null;
     if (resolvedType === 'clinic_appointment') {
@@ -248,7 +274,7 @@ export async function cancelMyBooking(req, res) {
 
     const { data: existing } = await req.db
       .from('bookings')
-      .select('id, patient_name, scheduled_date, status, providers(owner_id, name)')
+      .select('id, patient_name, scheduled_date, scheduled_time, status, providers(owner_id, name, schedule_info)')
       .eq('id', id)
       .eq('patient_user_id', req.user.id)
       .maybeSingle();
@@ -259,8 +285,23 @@ export async function cancelMyBooking(req, res) {
     if (!['pending', 'accepted'].includes(existing.status)) {
       return res.status(400).json({
         success: false,
-        message: 'Booking yang sedang berjalan atau sudah selesai tidak dapat dibatalkan.'
+        message:
+          existing.status === 'on_the_way'
+            ? 'Nakes sudah dalam perjalanan menuju lokasi Anda. Pembatalan sepihak tidak diizinkan; silakan hubungi penyedia layanan.'
+            : 'Booking yang sedang berjalan atau sudah selesai tidak dapat dibatalkan.'
       });
+    }
+
+    const cutoffHours = Number(existing.providers?.schedule_info?.cancel_cutoff_hours) || 0;
+    if (existing.status === 'accepted' && cutoffHours > 0 && existing.scheduled_date) {
+      const timeStr = (existing.scheduled_time || '09:00').slice(0, 5);
+      const scheduledMs = new Date(`${existing.scheduled_date}T${timeStr}:00+07:00`).getTime();
+      if (!Number.isNaN(scheduledMs) && scheduledMs - Date.now() < cutoffHours * 3600000) {
+        return res.status(400).json({
+          success: false,
+          message: `Pembatalan mandiri tidak dapat dilakukan kurang dari ${cutoffHours} jam sebelum jadwal yang sudah dikonfirmasi. Silakan hubungi penyedia layanan.`
+        });
+      }
     }
 
     const reasonText = cancellation_reason?.trim() || 'Dibatalkan oleh pasien';

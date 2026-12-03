@@ -23,7 +23,13 @@ import {
   Home,
   Ban,
   KeyRound,
-  ImagePlus
+  ImagePlus,
+  Star,
+  CalendarClock,
+  MessageSquare,
+  Power,
+  AlertTriangle,
+  UserX
 } from 'lucide-react';
 import ProviderVisual from './ProviderVisual';
 import {
@@ -35,6 +41,7 @@ import {
   apiAddWalkinBooking,
   apiUpdateBookingStatus,
   apiCallBookingPatient,
+  apiReplyBookingReview,
   apiGetProviderInvoices,
   apiCreateInvoice,
   apiMarkInvoicePaid,
@@ -127,9 +134,12 @@ export default function ProviderDashboard({
   const [payMethodMap, setPayMethodMap] = useState({});
   const [printingInvoice, setPrintingInvoice] = useState(null);
 
-  // Profile Form
+  // Profile Form & Reviews
   const [profileForm, setProfileForm] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [togglingActive, setTogglingActive] = useState(false);
+  const [reviewReplies, setReviewReplies] = useState({});
+  const [replyingReviewId, setReplyingReviewId] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = (msg) => {
@@ -247,7 +257,6 @@ export default function ProviderDashboard({
 
     if (
       nextStatus === 'completed' &&
-      booking?.booking_type === 'homecare_visit' &&
       !booking?.consultation_session_id &&
       !booking?.notes?.trim() &&
       extraPayload.notes === undefined
@@ -258,7 +267,23 @@ export default function ProviderDashboard({
         nextStatus: 'completed',
         reason: '',
         pin: '',
-        notes: booking?.notes || ''
+        notes: booking?.notes || '',
+        scheduled_date: booking?.scheduled_date || todayDateStr,
+        scheduled_time: booking?.scheduled_time || '09:00'
+      });
+      return;
+    }
+
+    if (nextStatus === 'no_show' && extraPayload.notes === undefined) {
+      setActionModal({
+        type: 'noshow',
+        booking,
+        nextStatus: 'no_show',
+        reason: '',
+        pin: '',
+        notes: 'Pasien tidak hadir / tidak dapat dihubungi di lokasi pada jadwal yang disepakati.',
+        scheduled_date: booking?.scheduled_date || todayDateStr,
+        scheduled_time: booking?.scheduled_time || '09:00'
       });
       return;
     }
@@ -305,11 +330,22 @@ export default function ProviderDashboard({
         payload.checkin_pin = actionModal.pin.trim();
       } else if (actionModal.type === 'complete') {
         if (!actionModal.notes.trim()) {
-          alert('Catatan tindakan/tanda vital wajib diisi untuk menyelesaikan kunjungan homecare.');
+          alert('Catatan tindakan/edukasi pasien wajib diisi sebelum menyelesaikan kunjungan.');
           setSubmittingAction(false);
           return;
         }
         payload.notes = actionModal.notes.trim();
+      } else if (actionModal.type === 'reschedule') {
+        if (!actionModal.scheduled_date || !actionModal.scheduled_time) {
+          alert('Tanggal dan jam pengganti wajib diisi.');
+          setSubmittingAction(false);
+          return;
+        }
+        payload.scheduled_date = actionModal.scheduled_date;
+        payload.scheduled_time = actionModal.scheduled_time;
+        if (actionModal.notes.trim()) payload.notes = actionModal.notes.trim();
+      } else if (actionModal.type === 'noshow') {
+        if (actionModal.notes.trim()) payload.notes = actionModal.notes.trim();
       }
 
       await apiUpdateBookingStatus(actionModal.booking.id, {
@@ -586,6 +622,55 @@ export default function ProviderDashboard({
     reader.readAsDataURL(file);
   };
 
+  const handleTogglePracticeActive = async () => {
+    if (!provider || togglingActive) return;
+    const nextActive = provider.is_active === false;
+    setTogglingActive(true);
+    try {
+      const res = await apiUpdateMyProvider({ is_active: nextActive });
+      setProvider(res.provider);
+      setProfileForm(res.provider);
+      showToast(
+        nextActive
+          ? 'Praktek dibuka kembali & tampil di direktori publik.'
+          : 'Praktek ditutup sementara. Booking baru dinonaktifkan.'
+      );
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setTogglingActive(false);
+    }
+  };
+
+  const openCounterRescheduleModal = (booking) => {
+    setActionModal({
+      type: 'reschedule',
+      booking,
+      nextStatus: 'accepted',
+      reason: '',
+      pin: '',
+      notes: '',
+      scheduled_date: booking.scheduled_date || getJakartaDateStr(),
+      scheduled_time: (booking.scheduled_time || '09:00').slice(0, 5)
+    });
+  };
+
+  const handleReplyReview = async (e, bookingId) => {
+    e.preventDefault();
+    const text = (reviewReplies[bookingId] || '').trim();
+    if (!text) return;
+    setReplyingReviewId(bookingId);
+    try {
+      await apiReplyBookingReview(bookingId, text);
+      showToast('Balasan ulasan berhasil dikirim ke pasien.');
+      loadAll();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setReplyingReviewId(null);
+    }
+  };
+
   if (loading && !provider) {
     return (
       <div className="py-20 flex flex-col items-center justify-center text-slate-500 gap-2">
@@ -617,6 +702,29 @@ export default function ProviderDashboard({
   const todayDateStr = getJakartaDateStr();
   const displayedBookings =
     dateFilter === 'today' ? bookings.filter((b) => b.scheduled_date === todayDateStr) : bookings;
+
+  const reviewedBookings = bookings.filter((b) => Number(b.patient_rating) > 0);
+  const avgRating =
+    reviewedBookings.length > 0
+      ? (
+          reviewedBookings.reduce((sum, b) => sum + Number(b.patient_rating), 0) /
+          reviewedBookings.length
+        ).toFixed(1)
+      : null;
+
+  const credentialWarnings = [
+    { label: 'STR', date: provider?.schedule_info?.str_expiry || provider?.str_expiry },
+    { label: 'SIP', date: provider?.schedule_info?.sip_expiry || provider?.sip_expiry }
+  ]
+    .filter((item) => Boolean(item.date))
+    .map((item) => {
+      const diffDays = Math.ceil(
+        (new Date(`${item.date}T00:00:00Z`).getTime() - new Date(`${todayDateStr}T00:00:00Z`).getTime()) /
+          86400000
+      );
+      return { ...item, diffDays };
+    })
+    .filter((item) => item.diffDays <= 30);
   const waitingQueue = bookings.filter(
     (b) => b.scheduled_date === todayDateStr && ['accepted', 'in_progress'].includes(b.status)
   );
@@ -680,7 +788,21 @@ export default function ProviderDashboard({
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={togglingActive}
+              onClick={handleTogglePracticeActive}
+              className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold uppercase tracking-wider border cursor-pointer min-h-[44px] ${
+                provider?.is_active === false
+                  ? 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
+                  : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+              }`}
+              title="Hak mengatur jam buka / tutup praktek sementara"
+            >
+              <Power className="w-3.5 h-3.5" />
+              <span>{provider?.is_active === false ? 'Praktek Tutup' : 'Praktek Buka'}</span>
+            </button>
             {!roleIsHomecare && (
               <button
                 onClick={() => openWalkinForPatient(null)}
@@ -722,6 +844,46 @@ export default function ProviderDashboard({
         </div>
       </div>
 
+      {(provider?.is_active === false || credentialWarnings.length > 0) && (
+        <div className="space-y-2">
+          {provider?.is_active === false && (
+            <div className="p-3 bg-rose-50 border border-rose-300 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2 font-semibold">
+                <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+                Praktek sedang dalam status Tutup Sementara: tidak tampil di direktori publik & booking baru dinonaktifkan.
+              </span>
+              <button
+                type="button"
+                onClick={handleTogglePracticeActive}
+                className="px-3 py-1.5 bg-slate-900 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Buka Kembali
+              </button>
+            </div>
+          )}
+          {credentialWarnings.map((w) => (
+            <div
+              key={w.label}
+              className="p-3 bg-amber-50 border border-amber-300 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span className="flex items-center gap-2 font-semibold">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                {w.diffDays < 0
+                  ? `Masa berlaku ${w.label} telah lewat (${w.date}). Perbarui kredensial demi kepatuhan layanan.`
+                  : `Masa berlaku ${w.label} akan berakhir dalam ${w.diffDays} hari (${w.date}).`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSubTab('profile')}
+                className="px-3 py-1.5 bg-white border border-amber-400 text-amber-950 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Perbarui di Profil
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Sub-navigation Swiss Tabs */}
       <div className="flex flex-wrap border border-slate-300 bg-slate-300 gap-px">
         {[
@@ -729,6 +891,7 @@ export default function ProviderDashboard({
           { id: 'patients', label: 'Data Pasien', icon: UserPlus },
           { id: 'invoices', label: 'Billing & Invoice', icon: Receipt },
           { id: 'services', label: 'Layanan & Tarif', icon: ClipboardList },
+          { id: 'reviews', label: `Ulasan (${reviewedBookings.length})`, icon: Star },
           { id: 'profile', label: 'Profil & STR/SIP', icon: Settings2 }
         ].map((t) => {
           const Icon = t.icon;
@@ -789,7 +952,7 @@ export default function ProviderDashboard({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {['all', 'pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled'].map((st) => (
+            {['all', 'pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled', 'no_show'].map((st) => (
               <button
                 key={st}
                 onClick={() => setStatusFilter(st)}
@@ -921,12 +1084,30 @@ export default function ProviderDashboard({
                         </button>
                       )}
                       {['pending', 'accepted'].includes(b.status) && (
+                        <>
+                          <button
+                            onClick={() => openCounterRescheduleModal(b)}
+                            className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-slate-900 text-slate-800 hover:text-white border border-slate-300 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
+                          >
+                            <CalendarClock className="w-3.5 h-3.5" />
+                            <span>Jadwal Ulang</span>
+                          </button>
+                          <button
+                            onClick={() => handleStatusChange(b, 'cancelled')}
+                            className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-red-700 text-red-700 hover:text-white border border-red-300 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                            <span>Tolak</span>
+                          </button>
+                        </>
+                      )}
+                      {['accepted', 'on_the_way'].includes(b.status) && (
                         <button
-                          onClick={() => handleStatusChange(b, 'cancelled')}
-                          className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-red-700 text-red-700 hover:text-white border border-red-300 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
+                          onClick={() => handleStatusChange(b, 'no_show')}
+                          className="inline-flex items-center gap-1 px-3 py-2 bg-orange-50 hover:bg-orange-700 text-orange-800 hover:text-white border border-orange-300 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
                         >
-                          <Ban className="w-3.5 h-3.5" />
-                          <span>Tolak</span>
+                          <UserX className="w-3.5 h-3.5" />
+                          <span>No-Show</span>
                         </button>
                       )}
                       {(roleIsHomecare || isHomeVisit) && b.status === 'accepted' && (
@@ -1403,7 +1584,95 @@ export default function ProviderDashboard({
         </div>
       )}
 
-      {/* TAB 5: PROFILE */}
+      {/* TAB 5: REVIEWS */}
+      {subTab === 'reviews' && (
+        <div className="space-y-4">
+          <div className="bg-white border border-slate-300 p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="swiss-label text-emerald-700 block">Reputasi & Umpan Balik Pasien</span>
+              <h2 className="text-base font-extrabold text-slate-900 mt-0.5">
+                Ulasan Pasien & Hak Klarifikasi Penyedia Jasa
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Anda berhak menanggapi atau meluruskan informasi pada setiap ulasan pasien secara profesional.
+              </p>
+            </div>
+            <div className="flex items-center gap-3 px-4 py-3 bg-amber-50 border border-amber-300">
+              <Star className="w-6 h-6 fill-amber-500 text-amber-500 shrink-0" />
+              <div>
+                <span className="block font-mono text-xl font-extrabold text-slate-900 leading-none">
+                  {avgRating || '-'} <span className="text-xs font-normal text-slate-500">/ 5.0</span>
+                </span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-amber-900">
+                  {reviewedBookings.length} Ulasan
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {reviewedBookings.length === 0 ? (
+            <div className="bg-white border border-slate-300 p-10 text-center text-xs text-slate-500">
+              Belum ada ulasan pasien untuk praktek Anda.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {reviewedBookings.map((b) => (
+                <div key={b.id} className="bg-white border border-slate-300 p-5 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-slate-200">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">{b.patient_name}</span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold font-mono">
+                          <Star className="w-3 h-3 fill-amber-500 text-amber-500" />
+                          {b.patient_rating}/5
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-mono text-slate-500 mt-0.5">
+                        {b.scheduled_date} {b.services?.title ? `• ${b.services.title}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    {b.patient_review ? `"${b.patient_review}"` : <span className="italic text-slate-400">Pasien memberikan rating bintang tanpa komentar tertulis.</span>}
+                  </p>
+
+                  {b.provider_reply && (
+                    <div className="p-3 bg-emerald-50/70 border border-emerald-200 text-xs text-emerald-950 space-y-0.5">
+                      <span className="swiss-label text-emerald-800 block">Balasan Resmi Anda</span>
+                      <p className="leading-relaxed">{b.provider_reply}</p>
+                    </div>
+                  )}
+
+                  <form onSubmit={(e) => handleReplyReview(e, b.id)} className="flex flex-col sm:flex-row gap-2 pt-1">
+                    <input
+                      type="text"
+                      value={reviewReplies[b.id] ?? (b.provider_reply || '')}
+                      onChange={(e) => setReviewReplies({ ...reviewReplies, [b.id]: e.target.value })}
+                      placeholder={b.provider_reply ? 'Perbarui balasan resmi Anda...' : 'Tulis balasan atau klarifikasi resmi...'}
+                      className="flex-1 px-3 py-2 text-xs border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                    />
+                    <button
+                      type="submit"
+                      disabled={replyingReviewId === b.id}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0 min-h-[38px]"
+                    >
+                      {replyingReviewId === b.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <MessageSquare className="w-3.5 h-3.5" />
+                      )}
+                      <span>{b.provider_reply ? 'Perbarui Balasan' : 'Kirim Balasan'}</span>
+                    </button>
+                  </form>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 6: PROFILE */}
       {subTab === 'profile' && profileForm && (
         <form onSubmit={handleSaveProfile} className="bg-white border border-slate-300 p-5 sm:p-6 space-y-4 max-w-3xl">
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 pb-2 border-b border-slate-200">
@@ -1554,12 +1823,46 @@ export default function ProviderDashboard({
               />
             </div>
             <div>
+              <label className="block swiss-label mb-1">Berlaku STR s/d (Pengingat)</label>
+              <input
+                type="date"
+                value={profileForm.schedule_info?.str_expiry || profileForm.str_expiry || ''}
+                onChange={(e) =>
+                  setProfileForm({
+                    ...profileForm,
+                    schedule_info: {
+                      ...(profileForm.schedule_info || {}),
+                      str_expiry: e.target.value
+                    }
+                  })
+                }
+                className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 bg-white"
+              />
+            </div>
+            <div>
               <label className="block swiss-label mb-1">Nomor SIP / SIPP / SIPB</label>
               <input
                 type="text"
                 value={profileForm.sip_number || ''}
                 onChange={(e) => setProfileForm({ ...profileForm, sip_number: e.target.value })}
                 className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300"
+              />
+            </div>
+            <div>
+              <label className="block swiss-label mb-1">Berlaku SIP s/d (Pengingat)</label>
+              <input
+                type="date"
+                value={profileForm.schedule_info?.sip_expiry || profileForm.sip_expiry || ''}
+                onChange={(e) =>
+                  setProfileForm({
+                    ...profileForm,
+                    schedule_info: {
+                      ...(profileForm.schedule_info || {}),
+                      sip_expiry: e.target.value
+                    }
+                  })
+                }
+                className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 bg-white"
               />
             </div>
           </div>
@@ -1610,6 +1913,43 @@ export default function ProviderDashboard({
                     })
                   }
                   placeholder="cth: 08:00 - 20:00"
+                  className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block swiss-label mb-1">Kuota Maks. Pasien / Hari (0 = Tanpa Batas)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={profileForm.schedule_info?.daily_quota ?? 0}
+                  onChange={(e) =>
+                    setProfileForm({
+                      ...profileForm,
+                      schedule_info: {
+                        ...(profileForm.schedule_info || {}),
+                        daily_quota: Math.max(0, parseInt(e.target.value, 10) || 0)
+                      }
+                    })
+                  }
+                  className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 bg-white"
+                />
+              </div>
+              <div>
+                <label className="block swiss-label mb-1">Batas Batal Pasien (Jam Sebelum Jadwal)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="72"
+                  value={profileForm.schedule_info?.cancel_cutoff_hours ?? 2}
+                  onChange={(e) =>
+                    setProfileForm({
+                      ...profileForm,
+                      schedule_info: {
+                        ...(profileForm.schedule_info || {}),
+                        cancel_cutoff_hours: Math.max(0, parseInt(e.target.value, 10) || 0)
+                      }
+                    })
+                  }
                   className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 bg-white"
                 />
               </div>
@@ -1696,6 +2036,30 @@ export default function ProviderDashboard({
               onChange={(e) => setProfileForm({ ...profileForm, bio: e.target.value })}
               className="w-full px-3 py-2.5 text-sm border border-slate-300"
             />
+          </div>
+
+          <div className="p-4 bg-slate-50 border border-slate-300 space-y-2 text-xs text-slate-700 leading-relaxed">
+            <p className="font-bold uppercase tracking-wider text-slate-900">
+              Ringkasan Hak & Kewajiban Mitra Penyedia Jasa
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+              <div className="bg-white p-3 border border-slate-200 space-y-1">
+                <strong className="uppercase tracking-wider text-emerald-800 block">Hak Penyedia Jasa</strong>
+                <ul className="list-disc list-inside space-y-0.5 text-slate-600">
+                  <li>Mengatur status buka/tutup praktek, kuota harian, & batas waktu pembatalan pasien.</li>
+                  <li>Menolak kasus IGD, di luar kewenangan STR/SIP, atau lokasi homecare tidak aman.</li>
+                  <li>Menandai pasien tidak hadir (No-Show) & membalas ulasan pasien secara resmi.</li>
+                </ul>
+              </div>
+              <div className="bg-white p-3 border border-slate-200 space-y-1">
+                <strong className="uppercase tracking-wider text-slate-900 block">Kewajiban Penyedia Jasa</strong>
+                <ul className="list-disc list-inside space-y-0.5 text-slate-600">
+                  <li>Menjaga keabsahan & masa berlaku STR/SIP serta bertindak sesuai kompetensi.</li>
+                  <li>Menjaga kerahasiaan rekam medis dan transparansi tarif sebelum tindakan.</li>
+                  <li>Mengisi catatan tindakan/edukasi pasien sebelum menyelesaikan kunjungan.</li>
+                </ul>
+              </div>
+            </div>
           </div>
 
           <button
@@ -2112,7 +2476,9 @@ export default function ProviderDashboard({
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
                 {actionModal.type === 'reject' && 'Alasan Penolakan / Pembatalan'}
                 {actionModal.type === 'checkin' && 'Verifikasi PIN Kedatangan Homecare'}
-                {actionModal.type === 'complete' && 'Catatan Tindakan Homecare'}
+                {actionModal.type === 'complete' && 'Catatan Tindakan & Edukasi Pasien'}
+                {actionModal.type === 'reschedule' && 'Ajukan Jadwal Pengganti'}
+                {actionModal.type === 'noshow' && 'Konfirmasi Pasien Tidak Hadir (No-Show)'}
               </h3>
               <button
                 type="button"
@@ -2129,16 +2495,38 @@ export default function ProviderDashboard({
               </div>
 
               {actionModal.type === 'reject' && (
-                <div>
-                  <label className="block swiss-label mb-1">Alasan Wajib Diisi (Tampil ke Pasien) *</label>
-                  <textarea
-                    required
-                    rows={3}
-                    value={actionModal.reason}
-                    onChange={(e) => setActionModal({ ...actionModal, reason: e.target.value })}
-                    placeholder="cth: Jadwal nakes penuh pada jam tersebut / di luar radius jangkauan homecare."
-                    className="w-full px-3 py-2.5 text-sm border border-slate-300"
-                  />
+                <div className="space-y-2.5">
+                  <div>
+                    <span className="block swiss-label mb-1.5">Pilihan Cepat Hak Perlindungan Nakes</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        'Keluhan terindikasi darurat IGD — harap segera ke IGD terdekat / 119.',
+                        'Tindakan di luar batas kewenangan klinis STR/SIP kami.',
+                        'Lokasi di luar radius jangkauan atau kondisi kunjungan belum aman.',
+                        'Slot jadwal pada jam tersebut sudah penuh.'
+                      ].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setActionModal({ ...actionModal, reason: preset })}
+                          className="px-2 py-1 text-[10px] font-semibold bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-left cursor-pointer"
+                        >
+                          {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block swiss-label mb-1">Alasan Wajib Diisi (Tampil ke Pasien) *</label>
+                    <textarea
+                      required
+                      rows={3}
+                      value={actionModal.reason}
+                      onChange={(e) => setActionModal({ ...actionModal, reason: e.target.value })}
+                      placeholder="cth: Jadwal nakes penuh pada jam tersebut / di luar radius jangkauan homecare."
+                      className="w-full px-3 py-2.5 text-sm border border-slate-300"
+                    />
+                  </div>
                 </div>
               )}
 
@@ -2162,18 +2550,67 @@ export default function ProviderDashboard({
 
               {actionModal.type === 'complete' && (
                 <div>
-                  <label className="block swiss-label mb-1">Catatan Tindakan / Tanda Vital *</label>
+                  <label className="block swiss-label mb-1">Catatan Tindakan, Tanda Vital & Edukasi *</label>
                   <textarea
                     required
                     rows={4}
                     value={actionModal.notes}
                     onChange={(e) => setActionModal({ ...actionModal, notes: e.target.value })}
-                    placeholder="cth: TD 120/80 mmHg, nadi 78x/mnt, luka bersih terbalut steril, edukasi kontrol 3 hari."
+                    placeholder="cth: TD 120/80 mmHg, tindakan selesai baik, edukasi minum obat & tanda bahaya kontrol ulang."
                     className="w-full px-3 py-2.5 text-sm border border-slate-300"
                   />
                   <p className="text-[11px] text-slate-500 mt-1.5">
-                    Kunjungan homecare wajib memiliki ringkasan tindakan atau sesi AI Co-Pilot sebelum diselesaikan.
+                    Sebagai kewajiban mutu layanan, setiap kunjungan wajib memiliki ringkasan tindakan atau sesi AI Co-Pilot sebelum diselesaikan.
                   </p>
+                </div>
+              )}
+
+              {actionModal.type === 'reschedule' && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block swiss-label mb-1">Tanggal Pengganti *</label>
+                      <input
+                        type="date"
+                        required
+                        value={actionModal.scheduled_date || ''}
+                        onChange={(e) => setActionModal({ ...actionModal, scheduled_date: e.target.value })}
+                        className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block swiss-label mb-1">Jam Pengganti *</label>
+                      <input
+                        type="time"
+                        required
+                        value={actionModal.scheduled_time || ''}
+                        onChange={(e) => setActionModal({ ...actionModal, scheduled_time: e.target.value })}
+                        className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block swiss-label mb-1">Catatan Penyesuaian (Opsional)</label>
+                    <textarea
+                      rows={2}
+                      value={actionModal.notes}
+                      onChange={(e) => setActionModal({ ...actionModal, notes: e.target.value })}
+                      placeholder="cth: Jam sebelumnya bentrok tindakan darurat, digeser ke jam tersebut."
+                      className="w-full px-3 py-2 text-sm border border-slate-300"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {actionModal.type === 'noshow' && (
+                <div>
+                  <label className="block swiss-label mb-1">Catatan Ketidakhadiran (Tampil ke Pasien)</label>
+                  <textarea
+                    rows={3}
+                    value={actionModal.notes}
+                    onChange={(e) => setActionModal({ ...actionModal, notes: e.target.value })}
+                    className="w-full px-3 py-2.5 text-sm border border-slate-300"
+                  />
                 </div>
               )}
 
@@ -2191,7 +2628,9 @@ export default function ProviderDashboard({
                   className={`px-5 py-2.5 text-white text-xs font-bold uppercase tracking-wider flex items-center gap-2 cursor-pointer min-h-[44px] ${
                     actionModal.type === 'reject'
                       ? 'bg-red-700 hover:bg-red-800'
-                      : 'bg-emerald-700 hover:bg-emerald-800'
+                      : actionModal.type === 'noshow'
+                        ? 'bg-orange-700 hover:bg-orange-800'
+                        : 'bg-emerald-700 hover:bg-emerald-800'
                   }`}
                 >
                   {submittingAction && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -2199,6 +2638,8 @@ export default function ProviderDashboard({
                     {actionModal.type === 'reject' && 'Konfirmasi Tolak'}
                     {actionModal.type === 'checkin' && 'Verifikasi & Mulai'}
                     {actionModal.type === 'complete' && 'Simpan & Selesaikan'}
+                    {actionModal.type === 'reschedule' && 'Simpan Jadwal Baru'}
+                    {actionModal.type === 'noshow' && 'Tandai No-Show'}
                   </span>
                 </button>
               </div>

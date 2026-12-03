@@ -268,6 +268,13 @@ export async function apiCallBookingPatient(id) {
   });
 }
 
+export async function apiReplyBookingReview(id, reply) {
+  return requestJson(`${PROVIDER_BASE}/bookings/${id}/reply`, {
+    method: 'POST',
+    body: JSON.stringify({ reply })
+  });
+}
+
 export async function apiGetProviderInvoices() {
   const data = await requestJson(`${PROVIDER_BASE}/invoices`);
   return data.invoices || [];

@@ -16,7 +16,8 @@ export const BOOKING_STATUS_META = {
   on_the_way: { label: 'Nakes Dalam Perjalanan', badge: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
   in_progress: { label: 'Sedang Ditangani', badge: 'bg-teal-100 text-teal-800 border-teal-200' },
   completed: { label: 'Selesai', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
-  cancelled: { label: 'Dibatalkan', badge: 'bg-rose-100 text-rose-700 border-rose-200' }
+  cancelled: { label: 'Dibatalkan', badge: 'bg-rose-100 text-rose-700 border-rose-200' },
+  no_show: { label: 'Tidak Hadir (No-Show)', badge: 'bg-orange-100 text-orange-800 border-orange-300' }
 };
 
 export function formatRupiah(amount) {

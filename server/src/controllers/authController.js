@@ -20,7 +20,10 @@ export async function register(req, res) {
       provider_kind,
       specialty,
       str_number,
-      sip_number
+      sip_number,
+      str_expiry,
+      sip_expiry,
+      provider_terms_accepted
     } = req.body || {};
 
     if (!email || !password || !full_name) {
@@ -32,6 +35,13 @@ export async function register(req, res) {
 
     if (!VALID_ROLES.includes(role)) {
       return res.status(400).json({ success: false, message: 'Peran pengguna tidak valid.' });
+    }
+
+    if ((role === 'clinic' || role === 'homecare') && !provider_terms_accepted) {
+      return res.status(400).json({
+        success: false,
+        message: 'Anda wajib menyetujui Pakta Integritas & Hak/Kewajiban Penyedia Jasa untuk mendaftar.'
+      });
     }
 
     const { data: authData, error: authError } = await supabase.auth.signUp({
@@ -105,7 +115,12 @@ export async function register(req, res) {
               days: 'Senin - Sabtu',
               hours: '08:00 - 20:00',
               accepts_walkin: role === 'clinic',
-              accepts_homecare: role === 'homecare'
+              accepts_homecare: role === 'homecare',
+              daily_quota: 0,
+              cancel_cutoff_hours: 2,
+              str_expiry: str_expiry || null,
+              sip_expiry: sip_expiry || null,
+              terms_accepted_at: new Date().toISOString()
             }
           })
           .select()

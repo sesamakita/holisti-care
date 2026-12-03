@@ -67,6 +67,9 @@ ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS homecare_fee INTEGER DEFAU
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS homecare_coverage TEXT;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS image_url TEXT;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS str_expiry DATE;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS sip_expiry DATE;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMP WITH TIME ZONE;
 
 -- 3. Tabel Layanan & Tarif Transparan
 CREATE TABLE IF NOT EXISTS public.services (
@@ -125,7 +128,7 @@ CREATE TABLE IF NOT EXISTS public.bookings (
     scheduled_date DATE NOT NULL DEFAULT CURRENT_DATE,
     scheduled_time TEXT DEFAULT '09:00',
     status TEXT NOT NULL DEFAULT 'pending' CHECK (
-        status IN ('pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled')
+        status IN ('pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled', 'no_show')
     ),
     notes TEXT,
     consultation_session_id TEXT,
@@ -153,6 +156,12 @@ ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS allergies_info TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS patient_rating INTEGER CHECK (patient_rating BETWEEN 1 AND 5);
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS patient_review TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS provider_reply TEXT;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS provider_replied_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.bookings DROP CONSTRAINT IF EXISTS bookings_status_check;
+ALTER TABLE public.bookings ADD CONSTRAINT bookings_status_check CHECK (
+  status IN ('pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled', 'no_show')
+);
 
 -- 6. Tabel Rekam Medis Sesi Konsultasi (Clinical Co-Pilot & SOAP)
 CREATE TABLE IF NOT EXISTS public.consultation_sessions (

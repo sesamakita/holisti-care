@@ -21,6 +21,9 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
   const [specialty, setSpecialty] = useState('');
   const [strNumber, setStrNumber] = useState('');
   const [sipNumber, setSipNumber] = useState('');
+  const [strExpiry, setStrExpiry] = useState('');
+  const [sipExpiry, setSipExpiry] = useState('');
+  const [providerTermsAccepted, setProviderTermsAccepted] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -61,7 +64,10 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           provider_kind: providerKind,
           specialty,
           str_number: strNumber,
-          sip_number: sipNumber
+          sip_number: sipNumber,
+          str_expiry: strExpiry || null,
+          sip_expiry: sipExpiry || null,
+          provider_terms_accepted: providerTermsAccepted
         });
         if (res.requiresEmailConfirmation) {
           setInfoMsg(res.message);
@@ -281,6 +287,48 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
                         className="w-full px-3 py-2 text-sm font-mono border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
                       />
                     </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block swiss-label mb-1">Berlaku STR s/d (Opsional)</label>
+                      <input
+                        type="date"
+                        value={strExpiry}
+                        onChange={(e) => setStrExpiry(e.target.value)}
+                        className="w-full px-3 py-2 text-xs font-mono border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block swiss-label mb-1">Berlaku SIP s/d (Opsional)</label>
+                      <input
+                        type="date"
+                        value={sipExpiry}
+                        onChange={(e) => setSipExpiry(e.target.value)}
+                        className="w-full px-3 py-2 text-xs font-mono border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white border border-slate-300 space-y-2 text-[11px] text-slate-700 leading-relaxed">
+                    <p className="font-bold uppercase tracking-wider text-slate-900">
+                      Hak & Kewajiban Mitra Penyedia Jasa
+                    </p>
+                    <ul className="list-disc list-inside space-y-0.5 text-slate-600">
+                      <li><strong>Hak:</strong> Mengatur jam buka/tutup & kuota harian, menolak kasus gawat darurat IGD / di luar kewenangan STR/SIP / lokasi tidak aman, serta memberi klarifikasi atas ulasan pasien.</li>
+                      <li><strong>Kewajiban:</strong> Menjamin keaslian STR/SIP, menjaga kerahasiaan rekam medis, transparan terhadap tarif, dan mengisi catatan tindakan/edukasi setelah layanan selesai.</li>
+                    </ul>
+                    <label className="flex items-start gap-2 pt-1 text-slate-900 font-semibold cursor-pointer">
+                      <input
+                        type="checkbox"
+                        required
+                        checked={providerTermsAccepted}
+                        onChange={(e) => setProviderTermsAccepted(e.target.checked)}
+                        className="w-4 h-4 mt-0.5 accent-emerald-700 shrink-0"
+                      />
+                      <span>
+                        Saya menyatakan data STR/SIP benar dan menyetujui Pakta Integritas serta Hak & Kewajiban Mitra Penyedia Jasa. *
+                      </span>
+                    </label>
                   </div>
                 </div>
               )}
