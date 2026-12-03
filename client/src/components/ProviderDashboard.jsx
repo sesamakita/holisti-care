@@ -1058,39 +1058,44 @@ export default function ProviderDashboard({
       <div className="border border-slate-300 bg-slate-300 gap-px grid grid-cols-1 lg:grid-cols-12">
         <div className="lg:col-span-7 bg-white flex flex-col justify-between">
           <div className="p-5 space-y-2">
-            {/* Baris 1: Nama Klinik Besar (Kiri) + Badges (Kanan) */}
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight">
-                {provider?.name || 'Praktek Saya'}
-              </h1>
-
-              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+            {/* Baris 1: Nama Klinik + Ikon Verifikasi (Kiri) + Badge Homecare (Kanan) */}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight">
+                  {provider?.name || 'Praktek Saya'}
+                </h1>
                 <button
                   type="button"
-                  onClick={() => setSubTab('credits')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 cursor-pointer"
-                  title="Saldo Kredit AI Co-Pilot — klik untuk top-up"
+                  onClick={() => setSubTab('profile')}
+                  title={
+                    provider?.verification_status === 'verified'
+                      ? 'Terverifikasi STR/SIP'
+                      : provider?.verification_status === 'rejected'
+                        ? 'Verifikasi Ditolak — klik untuk periksa profil'
+                        : 'Menunggu Verifikasi — klik untuk kelola STR/SIP'
+                  }
+                  aria-label={
+                    provider?.verification_status === 'verified'
+                      ? 'Terverifikasi STR/SIP'
+                      : provider?.verification_status === 'rejected'
+                        ? 'Verifikasi Ditolak'
+                        : 'Menunggu Verifikasi'
+                  }
+                  className="inline-flex items-center justify-center shrink-0 cursor-pointer focus:outline-none"
                 >
-                  <Coins className="w-3.5 h-3.5 text-amber-700" />
-                  <span>Kredit AI: {creditBalance}</span>
+                  <ShieldCheck
+                    className={`w-6 h-6 sm:w-7 sm:h-7 transition-colors ${
+                      provider?.verification_status === 'verified'
+                        ? 'text-emerald-600'
+                        : provider?.verification_status === 'rejected'
+                          ? 'text-rose-500 hover:text-rose-600'
+                          : 'text-slate-400 hover:text-slate-600'
+                    }`}
+                  />
                 </button>
-                {provider?.verification_status === 'verified' ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    STR/SIP
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setSubTab('profile')}
-                    className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200 cursor-pointer"
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>
-                      {provider?.verification_status === 'rejected' ? 'Verifikasi Ditolak' : 'Menunggu Verifikasi'}
-                    </span>
-                  </button>
-                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
                 {provider?.schedule_info?.accepts_homecare || roleIsHomecare ? (
                   <button
                     type="button"
