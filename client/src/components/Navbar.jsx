@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  HeartPulse,
   Search,
   CalendarCheck,
   Building2,
@@ -12,6 +11,7 @@ import {
   CheckCheck,
   ShieldCheck
 } from 'lucide-react';
+import holisticareLogo from '../assets/holisticare-logo.png';
 
 export default function Navbar({
   activeTab,
@@ -57,22 +57,15 @@ export default function Navbar({
             onClick={() => onChangeTab('directory')}
             className="flex items-center gap-3 text-left cursor-pointer shrink-0 min-h-[44px]"
           >
-            <div className="w-9 h-9 sm:w-10 sm:h-10 bg-emerald-700 text-white flex items-center justify-center border border-emerald-900">
-              <HeartPulse className="w-5 h-5 sm:w-5 sm:h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight uppercase">
-                  HolistiCare
-                </span>
-                <span className="hidden sm:inline-block text-[10px] font-bold uppercase tracking-[0.1em] bg-emerald-50 text-emerald-800 px-2 py-0.5 border border-emerald-300">
-                  Klinik & Homecare
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 hidden md:block tracking-wide">
-                Manajemen Klinik, Praktek Dokter, Terapi & Nakes Lokal
-              </p>
-            </div>
+            <img
+              src={holisticareLogo}
+              alt="HolistiCare"
+              className="h-5 sm:h-6 w-auto object-contain shrink-0"
+            />
+            <p className="hidden sm:block border-l border-slate-300 pl-3 text-[11px] leading-tight text-slate-500 tracking-wide">
+              <span className="block">Manajemen Klinik, Praktek Dokter,</span>
+              <span className="block">Terapi &amp; Nakes Lokal</span>
+            </p>
           </button>
 
           {/* Desktop / Tablet Swiss Grid Navigation */}
