@@ -159,16 +159,19 @@ export async function startSession(req, res) {
         .eq('id', req.provider.id);
 
       if (!creditErr) {
-        await req.db
-          .from('ai_credit_ledger')
-          .insert({
-            provider_id: req.provider.id,
-            delta: -1,
-            balance_after: nextCreditsBalance,
-            reason: `Pemakaian 1 Sesi AI Co-Pilot (${activePatient?.name || 'Pasien'})`,
-            reference_id: sessionId
-          })
-          .catch(() => {});
+        try {
+          await req.db
+            .from('ai_credit_ledger')
+            .insert({
+              provider_id: req.provider.id,
+              delta: -1,
+              balance_after: nextCreditsBalance,
+              reason: `Pemakaian 1 Sesi AI Co-Pilot (${activePatient?.name || 'Pasien'})`,
+              reference_id: sessionId
+            });
+        } catch {
+          // non-blocking if ledger table is not migrated
+        }
       }
     }
 
