@@ -266,22 +266,26 @@ export async function addWalkinBooking(req, res) {
       patient_phone,
       chief_complaint,
       service_id,
-      scheduled_date
+      scheduled_date,
+      scheduled_time,
+      booking_type
     } = req.body || {};
 
     let resolvedPatientId = patient_id || null;
+    let resolvedPatientUserId = null;
     let resolvedName = patient_name?.trim() || '';
     let resolvedPhone = patient_phone?.trim() || null;
 
     if (resolvedPatientId) {
       const { data: patientRow } = await req.db
         .from('patients')
-        .select('id, name, phone')
+        .select('id, user_id, name, phone')
         .eq('id', resolvedPatientId)
         .eq('provider_id', provider.id)
         .maybeSingle();
 
       if (patientRow) {
+        resolvedPatientUserId = patientRow.user_id || null;
         resolvedName = resolvedName || patientRow.name;
         resolvedPhone = resolvedPhone || patientRow.phone || null;
       }
@@ -295,7 +299,9 @@ export async function addWalkinBooking(req, res) {
     }
 
     const today = scheduled_date || getJakartaDateString();
-    const queueNumber = await generateNextQueueNumber(req.db, provider.id, today, 'A');
+    const resolvedType = booking_type === 'clinic_appointment' ? 'clinic_appointment' : 'clinic_walkin';
+    const queuePrefix = resolvedType === 'clinic_appointment' ? 'B' : 'A';
+    const queueNumber = await generateNextQueueNumber(req.db, provider.id, today, queuePrefix);
 
     const { data, error } = await req.db
       .from('bookings')
@@ -303,19 +309,32 @@ export async function addWalkinBooking(req, res) {
         provider_id: provider.id,
         service_id: service_id || null,
         patient_id: resolvedPatientId,
-        booking_type: 'clinic_walkin',
+        patient_user_id: resolvedPatientUserId,
+        booking_type: resolvedType,
         queue_number: queueNumber,
         patient_name: resolvedName,
         patient_phone: resolvedPhone,
         chief_complaint: chief_complaint.trim(),
         scheduled_date: today,
-        scheduled_time: getJakartaTimeString(),
+        scheduled_time: scheduled_time || getJakartaTimeString(),
         status: 'accepted'
       })
       .select('*, services(id, title, price, service_mode)')
       .single();
 
     if (error) throw error;
+
+    if (resolvedPatientUserId && resolvedType === 'clinic_appointment') {
+      await createNotification(req.db, {
+        userId: resolvedPatientUserId,
+        type: 'booking_followup',
+        title: 'Jadwal Kontrol Ulang Dibuat',
+        message: `${provider.name} menjadwalkan kontrol ulang Anda pada ${today} pukul ${data.scheduled_time} WIB (Antrean ${queueNumber}).`,
+        targetTab: 'patient',
+        bookingId: data.id
+      });
+    }
+
     return res.json({ success: true, booking: data });
   } catch (err) {
     console.error('addWalkinBooking error:', err);
@@ -611,7 +630,10 @@ export async function createInvoice(req, res) {
       resolvedPatientUserId = linkedBooking?.patient_user_id || null;
     }
 
-    const totalAmount = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0);
+    const totalAmount = Math.max(
+      0,
+      items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0)
+    );
     const invNumber = `INV-${getJakartaDateString().replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     const { data, error } = await req.db
