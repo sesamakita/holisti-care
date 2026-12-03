@@ -112,12 +112,34 @@ export async function updateMyProvider(req, res) {
       homecare_coverage,
       image_url,
       avatar_url,
+      str_doc_url,
+      sip_doc_url,
       is_active
     } = req.body || {};
 
     const nextStr = str_number !== undefined ? cleanNullableString(str_number) : provider.str_number;
     const nextSip = sip_number !== undefined ? cleanNullableString(sip_number) : provider.sip_number;
-    const hasCredentials = Boolean(nextStr || nextSip);
+
+    const mediaFields = { image_url, avatar_url, str_doc_url, sip_doc_url };
+    const sanitizedMedia = {};
+    for (const [field, rawValue] of Object.entries(mediaFields)) {
+      if (rawValue === undefined) continue;
+      const parsedImg = sanitizeProviderImageUrl(rawValue);
+      if (!parsedImg.ok) {
+        return res.status(400).json({ success: false, message: parsedImg.message });
+      }
+      sanitizedMedia[field] = parsedImg.value;
+    }
+
+    const credentialsChanged =
+      nextStr !== (provider.str_number ?? null) ||
+      nextSip !== (provider.sip_number ?? null) ||
+      (sanitizedMedia.str_doc_url !== undefined && sanitizedMedia.str_doc_url !== (provider.str_doc_url ?? null)) ||
+      (sanitizedMedia.sip_doc_url !== undefined && sanitizedMedia.sip_doc_url !== (provider.sip_doc_url ?? null));
+
+    const nextVerificationStatus = credentialsChanged
+      ? 'pending'
+      : (provider.verification_status || 'pending');
 
     const updatePayload = {
       name: cleanNullableString(name) || provider.name,
@@ -132,7 +154,7 @@ export async function updateMyProvider(req, res) {
       bio: bio !== undefined ? cleanNullableString(bio) : provider.bio,
       str_number: nextStr,
       sip_number: nextSip,
-      verification_status: hasCredentials ? 'verified' : 'pending',
+      verification_status: nextVerificationStatus,
       schedule_info: schedule_info || provider.schedule_info,
       homecare_fee: homecare_fee !== undefined ? Math.max(0, parseInt(homecare_fee, 10) || 0) : (provider.homecare_fee || 0),
       homecare_coverage: homecare_coverage !== undefined ? cleanNullableString(homecare_coverage) : provider.homecare_coverage,
@@ -140,15 +162,9 @@ export async function updateMyProvider(req, res) {
       updated_at: new Date().toISOString()
     };
 
-    const mediaFields = { image_url, avatar_url };
-    for (const [field, rawValue] of Object.entries(mediaFields)) {
-      if (rawValue === undefined) continue;
-      const parsedImg = sanitizeProviderImageUrl(rawValue);
-      if (!parsedImg.ok) {
-        return res.status(400).json({ success: false, message: parsedImg.message });
-      }
-      if (parsedImg.value !== (provider[field] ?? null)) {
-        updatePayload[field] = parsedImg.value;
+    for (const [field, val] of Object.entries(sanitizedMedia)) {
+      if (val !== (provider[field] ?? null)) {
+        updatePayload[field] = val;
       }
     }
 
@@ -160,10 +176,16 @@ export async function updateMyProvider(req, res) {
       .single();
 
     if (error) {
-      if (error.message && (error.message.includes('image_url') || error.message.includes('avatar_url'))) {
+      if (
+        error.message &&
+        (error.message.includes('image_url') ||
+          error.message.includes('avatar_url') ||
+          error.message.includes('str_doc_url') ||
+          error.message.includes('sip_doc_url'))
+      ) {
         return res.status(400).json({
           success: false,
-          message: 'Kolom image_url / avatar_url belum ada di tabel providers Supabase. Jalankan migrasi SQL schema.sql terbaru terlebih dahulu.'
+          message: 'Kolom media/dokumen belum ada di tabel providers Supabase. Jalankan migrasi SQL schema.sql terbaru terlebih dahulu.'
         });
       }
       throw error;

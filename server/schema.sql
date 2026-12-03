@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
     email TEXT,
     full_name TEXT NOT NULL,
     phone TEXT,
-    role TEXT NOT NULL DEFAULT 'patient' CHECK (role IN ('patient', 'clinic', 'homecare')),
+    role TEXT NOT NULL DEFAULT 'patient' CHECK (role IN ('patient', 'clinic', 'homecare', 'admin')),
     province TEXT,
     city TEXT,
     district TEXT,
@@ -24,6 +24,10 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS village TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS allergies TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS chronic_conditions TEXT;
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS emergency_contact TEXT;
+ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_role_check;
+ALTER TABLE public.profiles ADD CONSTRAINT profiles_role_check CHECK (
+  role IN ('patient', 'clinic', 'homecare', 'admin')
+);
 
 -- 2. Tabel Penyedia Layanan (Klinik, Terapi, Praktek Rumahan, Perawat/Bidan Homecare)
 CREATE TABLE IF NOT EXISTS public.providers (
@@ -56,6 +60,12 @@ CREATE TABLE IF NOT EXISTS public.providers (
     homecare_coverage TEXT,
     image_url TEXT,
     avatar_url TEXT,
+    str_doc_url TEXT,
+    sip_doc_url TEXT,
+    verification_note TEXT,
+    ai_credits INTEGER NOT NULL DEFAULT 10,
+    is_suspended BOOLEAN NOT NULL DEFAULT false,
+    suspended_reason TEXT,
     is_active BOOLEAN DEFAULT true,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
@@ -70,6 +80,12 @@ ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS avatar_url TEXT;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS str_expiry DATE;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS sip_expiry DATE;
 ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS str_doc_url TEXT;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS sip_doc_url TEXT;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS verification_note TEXT;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS ai_credits INTEGER NOT NULL DEFAULT 10;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS is_suspended BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.providers ADD COLUMN IF NOT EXISTS suspended_reason TEXT;
 
 -- 3. Tabel Layanan & Tarif Transparan
 CREATE TABLE IF NOT EXISTS public.services (
@@ -234,6 +250,71 @@ CREATE TABLE IF NOT EXISTS public.notifications (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
 
+-- 8B. Pengaturan Platform (Paket Kredit AI, Harga Custom, Rekening Top-Up)
+CREATE TABLE IF NOT EXISTS public.platform_settings (
+    key TEXT PRIMARY KEY,
+    value JSONB NOT NULL DEFAULT '{}'::jsonb,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+INSERT INTO public.platform_settings (key, value)
+VALUES (
+  'ai_credit_pricing',
+  '{
+    "custom_unit_price": 500,
+    "min_custom_credits": 10,
+    "payment_instructions": "Transfer ke Rekening Platform / Scan QRIS lalu tuliskan berita/nomor referensi transfer saat mengajukan top-up.",
+    "packages": [
+      {"id": "starter", "name": "Starter 50", "credits": 50, "price": 25000, "badge": "Pemula"},
+      {"id": "praktek", "name": "Praktek 150", "credits": 150, "price": 60000, "badge": "Hemat 20%"},
+      {"id": "klinik", "name": "Klinik 500", "credits": 500, "price": 150000, "badge": "Terlaris • Hemat 40%"}
+    ]
+  }'::jsonb
+)
+ON CONFLICT (key) DO NOTHING;
+
+-- 8C. Order Top-Up Kredit AI & Buku Besar Kredit
+CREATE TABLE IF NOT EXISTS public.ai_credit_orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    provider_id UUID NOT NULL REFERENCES public.providers(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    package_name TEXT NOT NULL,
+    credits_amount INTEGER NOT NULL CHECK (credits_amount > 0),
+    price_idr INTEGER NOT NULL CHECK (price_idr >= 0),
+    payment_method TEXT DEFAULT 'transfer',
+    payment_proof_note TEXT,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+    admin_note TEXT,
+    approved_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    approved_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.ai_credit_ledger (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    provider_id UUID NOT NULL REFERENCES public.providers(id) ON DELETE CASCADE,
+    delta INTEGER NOT NULL,
+    balance_after INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    reference_id TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+-- 8D. Tabel Pengaduan & Penyelesaian Sengketa Platform
+CREATE TABLE IF NOT EXISTS public.platform_reports (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    reporter_user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    reporter_role TEXT NOT NULL,
+    target_provider_id UUID REFERENCES public.providers(id) ON DELETE SET NULL,
+    booking_id UUID REFERENCES public.bookings(id) ON DELETE SET NULL,
+    category TEXT NOT NULL,
+    description TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'investigating', 'resolved', 'dismissed')),
+    admin_resolution TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
 -- 9. Indeks Pencarian
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON public.notifications (user_id, is_read, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_providers_region ON public.providers (province, city, district, village);
@@ -278,6 +359,14 @@ CREATE TRIGGER on_auth_user_created
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
 -- 10. Row Level Security (RLS)
+CREATE OR REPLACE FUNCTION public.is_platform_admin()
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.profiles
+    WHERE id = auth.uid() AND role = 'admin'
+  );
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.providers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.services ENABLE ROW LEVEL SECURITY;
@@ -285,28 +374,33 @@ ALTER TABLE public.patients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bookings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.consultation_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_credit_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.ai_credit_ledger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.platform_reports ENABLE ROW LEVEL SECURITY;
 
--- Profiles: user kelola profil sendiri
+-- Profiles: user kelola profil sendiri + admin lihat semua
 DROP POLICY IF EXISTS "Users can view own profile" ON public.profiles;
 CREATE POLICY "Users can view own profile" ON public.profiles
-  FOR SELECT USING (auth.uid() = id);
+  FOR SELECT USING (auth.uid() = id OR public.is_platform_admin());
 
 DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
 CREATE POLICY "Users can update own profile" ON public.profiles
-  FOR UPDATE USING (auth.uid() = id);
+  FOR UPDATE USING (auth.uid() = id OR public.is_platform_admin());
 
 DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
 CREATE POLICY "Users can insert own profile" ON public.profiles
   FOR INSERT WITH CHECK (auth.uid() = id);
 
--- Providers: Direktori publik boleh dibaca siapa saja (anon & authenticated), write hanya owner
+-- Providers: Direktori publik boleh dibaca siapa saja (aktif & tidak disuspend), write owner / admin
 DROP POLICY IF EXISTS "Public can view active providers" ON public.providers;
 CREATE POLICY "Public can view active providers" ON public.providers
-  FOR SELECT USING (is_active = true OR auth.uid() = owner_id);
+  FOR SELECT USING ((is_active = true AND COALESCE(is_suspended, false) = false) OR auth.uid() = owner_id OR public.is_platform_admin());
 
 DROP POLICY IF EXISTS "Owners can manage own providers" ON public.providers;
 CREATE POLICY "Owners can manage own providers" ON public.providers
-  FOR ALL USING (auth.uid() = owner_id) WITH CHECK (auth.uid() = owner_id);
+  FOR ALL USING (auth.uid() = owner_id OR public.is_platform_admin())
+  WITH CHECK (auth.uid() = owner_id OR public.is_platform_admin());
 
 -- Services: Publik bisa lihat layanan aktif, pemilik provider bisa kelola
 DROP POLICY IF EXISTS "Public can view active services" ON public.services;
@@ -427,6 +521,7 @@ CREATE POLICY "Participants can create notifications" ON public.notifications
   FOR INSERT WITH CHECK (
     auth.uid() IS NOT NULL AND (
       user_id = auth.uid()
+      OR public.is_platform_admin()
       OR EXISTS (
         SELECT 1 FROM public.bookings b
         JOIN public.providers p ON p.id = b.provider_id
@@ -438,3 +533,55 @@ CREATE POLICY "Participants can create notifications" ON public.notifications
       )
     )
   );
+
+-- Platform Settings: semua user bisa membaca harga paket kredit, hanya admin yang bisa mengubah
+DROP POLICY IF EXISTS "Anyone can read platform settings" ON public.platform_settings;
+CREATE POLICY "Anyone can read platform settings" ON public.platform_settings
+  FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Admins can manage platform settings" ON public.platform_settings;
+CREATE POLICY "Admins can manage platform settings" ON public.platform_settings
+  FOR ALL USING (public.is_platform_admin()) WITH CHECK (public.is_platform_admin());
+
+-- AI Credit Orders: pemilik provider buat & lihat ordernya, admin kelola semua
+DROP POLICY IF EXISTS "Providers and admins view credit orders" ON public.ai_credit_orders;
+CREATE POLICY "Providers and admins view credit orders" ON public.ai_credit_orders
+  FOR SELECT USING (user_id = auth.uid() OR public.is_platform_admin());
+
+DROP POLICY IF EXISTS "Providers can create credit orders" ON public.ai_credit_orders;
+CREATE POLICY "Providers can create credit orders" ON public.ai_credit_orders
+  FOR INSERT WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "Admins can update credit orders" ON public.ai_credit_orders;
+CREATE POLICY "Admins can update credit orders" ON public.ai_credit_orders
+  FOR UPDATE USING (public.is_platform_admin());
+
+-- AI Credit Ledger: pemilik provider lihat riwayatnya, admin & owner bisa mencatat
+DROP POLICY IF EXISTS "Providers and admins view credit ledger" ON public.ai_credit_ledger;
+CREATE POLICY "Providers and admins view credit ledger" ON public.ai_credit_ledger
+  FOR SELECT USING (
+    public.is_platform_admin() OR EXISTS (
+      SELECT 1 FROM public.providers p WHERE p.id = ai_credit_ledger.provider_id AND p.owner_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Providers and admins insert credit ledger" ON public.ai_credit_ledger;
+CREATE POLICY "Providers and admins insert credit ledger" ON public.ai_credit_ledger
+  FOR INSERT WITH CHECK (
+    public.is_platform_admin() OR EXISTS (
+      SELECT 1 FROM public.providers p WHERE p.id = ai_credit_ledger.provider_id AND p.owner_id = auth.uid()
+    )
+  );
+
+-- Platform Reports: pelapor buat & lihat laporannya, admin kelola semua
+DROP POLICY IF EXISTS "Reporters and admins view reports" ON public.platform_reports;
+CREATE POLICY "Reporters and admins view reports" ON public.platform_reports
+  FOR SELECT USING (reporter_user_id = auth.uid() OR public.is_platform_admin());
+
+DROP POLICY IF EXISTS "Users can create reports" ON public.platform_reports;
+CREATE POLICY "Users can create reports" ON public.platform_reports
+  FOR INSERT WITH CHECK (reporter_user_id = auth.uid());
+
+DROP POLICY IF EXISTS "Admins can update reports" ON public.platform_reports;
+CREATE POLICY "Admins can update reports" ON public.platform_reports
+  FOR UPDATE USING (public.is_platform_admin());

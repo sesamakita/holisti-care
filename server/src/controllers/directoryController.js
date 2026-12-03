@@ -95,10 +95,12 @@ export async function listProviders(req, res) {
       return res.json({ success: true, providers: [] });
     }
 
-    let providers = (data || []).map((p) => ({
-      ...p,
-      services: (p.services || []).filter((s) => s.is_active !== false)
-    }));
+    let providers = (data || [])
+      .filter((p) => p.is_suspended !== true)
+      .map((p) => ({
+        ...p,
+        services: (p.services || []).filter((s) => s.is_active !== false)
+      }));
 
     if (q && q.trim() !== '') {
       const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);

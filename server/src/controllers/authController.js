@@ -110,7 +110,7 @@ export async function register(req, res) {
             phone: phone?.trim() || '',
             str_number: str_number?.trim() || null,
             sip_number: sip_number?.trim() || null,
-            verification_status: (str_number || sip_number) ? 'verified' : 'pending',
+            verification_status: 'pending',
             schedule_info: {
               days: 'Senin - Sabtu',
               hours: '08:00 - 20:00',

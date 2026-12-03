@@ -1,0 +1,692 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  ShieldCheck,
+  ShieldAlert,
+  Coins,
+  Flag,
+  RefreshCw,
+  CheckCircle2,
+  Ban,
+  Loader2,
+  Plus,
+  Trash2,
+  Search,
+  Eye,
+  X
+} from 'lucide-react';
+import {
+  apiGetAdminOverview,
+  apiAdminVerifyProvider,
+  apiAdminToggleSuspend,
+  apiAdminProcessCreditOrder,
+  apiAdminUpdateCreditPricing,
+  apiAdminResolveReport
+} from '../services/api';
+import { formatRupiah, PROVIDER_KIND_MAP } from '../utils/holisticareHelpers';
+
+export default function AdminDashboard() {
+  const [subTab, setSubTab] = useState('providers');
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({});
+  const [providers, setProviders] = useState([]);
+  const [creditOrders, setCreditOrders] = useState([]);
+  const [reports, setReports] = useState([]);
+  const [pricingForm, setPricingForm] = useState(null);
+  const [savingPricing, setSavingPricing] = useState(false);
+
+  const [providerSearch, setProviderSearch] = useState('');
+  const [providerFilter, setProviderFilter] = useState('all');
+  const [previewDoc, setPreviewDoc] = useState(null);
+  const [resolutionDrafts, setResolutionDrafts] = useState({});
+  const [toast, setToast] = useState(null);
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(null), 3500);
+  };
+
+  const loadOverview = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await apiGetAdminOverview();
+      setStats(res.stats || {});
+      setProviders(res.providers || []);
+      setCreditOrders(res.creditOrders || []);
+      setReports(res.reports || []);
+      setPricingForm(res.pricing || null);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadOverview();
+  }, [loadOverview]);
+
+  const handleVerify = async (prov, status) => {
+    let note = '';
+    if (status === 'rejected') {
+      note = window.prompt(`Alasan penolakan verifikasi STR/SIP untuk ${prov.name}:`, '') || '';
+      if (!note.trim()) return;
+    }
+    try {
+      await apiAdminVerifyProvider(prov.id, {
+        verification_status: status,
+        verification_note: note.trim() || null
+      });
+      showToast(`Status verifikasi ${prov.name} diubah ke ${status}.`);
+      loadOverview();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleSuspend = async (prov) => {
+    const nextSuspend = !prov.is_suspended;
+    let reason = '';
+    if (nextSuspend) {
+      reason = window.prompt(`Alasan suspend sementara untuk ${prov.name}:`, '') || '';
+      if (!reason.trim()) return;
+    }
+    try {
+      await apiAdminToggleSuspend(prov.id, {
+        is_suspended: nextSuspend,
+        suspended_reason: reason.trim() || null
+      });
+      showToast(nextSuspend ? `${prov.name} disuspend.` : `Suspend ${prov.name} dicabut.`);
+      loadOverview();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleProcessCreditOrder = async (order, status) => {
+    let adminNote = '';
+    if (status === 'rejected') {
+      adminNote = window.prompt(`Catatan penolakan order ${order.package_name}:`, '') || '';
+    }
+    try {
+      await apiAdminProcessCreditOrder(order.id, { status, admin_note: adminNote.trim() || null });
+      showToast(
+        status === 'approved'
+          ? `Order disetujui & ${order.credits_amount} kredit ditambahkan.`
+          : 'Order top-up kredit ditolak.'
+      );
+      loadOverview();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const handleSavePricing = async (e) => {
+    e.preventDefault();
+    if (!pricingForm) return;
+    setSavingPricing(true);
+    try {
+      const res = await apiAdminUpdateCreditPricing(pricingForm);
+      setPricingForm(res.pricing);
+      showToast('Harga & paket kredit AI berhasil diperbarui.');
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSavingPricing(false);
+    }
+  };
+
+  const handleUpdateReport = async (report, nextStatus) => {
+    const resolution = resolutionDrafts[report.id] ?? report.admin_resolution ?? '';
+    try {
+      await apiAdminResolveReport(report.id, {
+        status: nextStatus,
+        admin_resolution: resolution
+      });
+      showToast(`Status pengaduan diperbarui ke ${nextStatus}.`);
+      loadOverview();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const filteredProviders = providers.filter((p) => {
+    if (providerFilter === 'pending' && p.verification_status !== 'pending') return false;
+    if (providerFilter === 'verified' && p.verification_status !== 'verified') return false;
+    if (providerFilter === 'suspended' && !p.is_suspended) return false;
+    const q = providerSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (p.name || '').toLowerCase().includes(q) ||
+      (p.city || '').toLowerCase().includes(q) ||
+      (p.str_number || '').toLowerCase().includes(q) ||
+      (p.sip_number || '').toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5 pb-24 md:pb-12">
+      {toast && (
+        <div className="fixed bottom-20 md:bottom-6 right-4 z-50 bg-slate-900 border border-slate-700 text-white text-xs font-bold uppercase tracking-wider px-4 py-3 shadow-lg">
+          {toast}
+        </div>
+      )}
+
+      {/* Header & Global KPI */}
+      <div className="border border-slate-300 bg-slate-300 gap-px grid grid-cols-1 lg:grid-cols-12">
+        <div className="lg:col-span-5 bg-slate-900 text-white p-5 flex items-center justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-mono uppercase tracking-[0.15em] text-emerald-400 block">
+              Kendali Pemilik Platform
+            </span>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight mt-0.5">
+              Admin HolistiCare
+            </h1>
+            <p className="text-xs text-slate-300 mt-1">
+              Moderasi STR/SIP, kredit AI klinik, dan penyelesaian pengaduan.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadOverview}
+            className="px-3 py-2.5 bg-slate-800 hover:bg-white hover:text-slate-900 border border-slate-600 text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+
+        <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 bg-slate-300 gap-px">
+          <div className="bg-white p-4">
+            <span className="swiss-label block">Mitra Terdaftar</span>
+            <span className="text-xl font-extrabold font-mono text-slate-900 mt-1 block">
+              {stats.totalProviders || 0}
+            </span>
+            <span className="text-[11px] text-amber-700 font-semibold">
+              {stats.pendingVerifications || 0} pending verifikasi
+            </span>
+          </div>
+          <div className="bg-white p-4">
+            <span className="swiss-label block">Order Kredit</span>
+            <span className="text-xl font-extrabold font-mono text-slate-900 mt-1 block">
+              {stats.pendingCreditOrders || 0}
+            </span>
+            <span className="text-[11px] text-slate-500">menunggu ACC</span>
+          </div>
+          <div className="bg-white p-4">
+            <span className="swiss-label block">Omzet Kredit AI</span>
+            <span className="text-base sm:text-lg font-extrabold font-mono text-emerald-700 mt-1 block truncate">
+              {formatRupiah(stats.approvedCreditRevenue || 0)}
+            </span>
+            <span className="text-[11px] text-slate-500">{stats.totalBookings || 0} total booking</span>
+          </div>
+          <div className="bg-white p-4">
+            <span className="swiss-label block">Aduan Terbuka</span>
+            <span className="text-xl font-extrabold font-mono text-rose-700 mt-1 block">
+              {stats.openReports || 0}
+            </span>
+            <span className="text-[11px] text-slate-500">{stats.suspendedProviders || 0} disuspend</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-navigation */}
+      <div className="flex flex-wrap border border-slate-300 bg-slate-300 gap-px">
+        {[
+          { id: 'providers', label: `Verifikasi STR/SIP (${stats.pendingVerifications || 0})`, icon: ShieldCheck },
+          { id: 'credits', label: `Kredit AI & Harga (${stats.pendingCreditOrders || 0})`, icon: Coins },
+          { id: 'reports', label: `Pengaduan (${stats.openReports || 0})`, icon: Flag }
+        ].map((t) => {
+          const Icon = t.icon;
+          const active = subTab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setSubTab(t.id)}
+              className={`flex-1 min-w-[160px] flex items-center justify-center gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px] ${
+                active ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB 1: VERIFIKASI & SUSPEND MITRA */}
+      {subTab === 'providers' && (
+        <div className="bg-white border border-slate-300">
+          <div className="p-4 border-b border-slate-300 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={providerSearch}
+                onChange={(e) => setProviderSearch(e.target.value)}
+                placeholder="Cari nama klinik/nakes, kota, no. STR/SIP..."
+                className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 bg-white"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'all', label: 'Semua' },
+                { id: 'pending', label: 'Menunggu' },
+                { id: 'verified', label: 'Terverifikasi' },
+                { id: 'suspended', label: 'Disuspend' }
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setProviderFilter(f.id)}
+                  className={`px-3 py-2 text-[11px] font-bold uppercase border cursor-pointer ${
+                    providerFilter === f.id
+                      ? 'bg-emerald-700 text-white border-emerald-800'
+                      : 'bg-white text-slate-700 border-slate-300'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="divide-y divide-slate-200">
+            {filteredProviders.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">Tidak ada penyedia jasa pada filter ini.</div>
+            ) : (
+              filteredProviders.map((p) => (
+                <div key={p.id} className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-extrabold text-slate-900">{p.name}</span>
+                      <span className="px-2 py-0.5 text-[10px] font-bold uppercase border bg-slate-100 border-slate-300 text-slate-700">
+                        {PROVIDER_KIND_MAP[p.provider_kind]?.label || p.provider_kind}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 text-[10px] font-bold uppercase border ${
+                          p.verification_status === 'verified'
+                            ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                            : p.verification_status === 'rejected'
+                              ? 'bg-rose-50 text-rose-800 border-rose-300'
+                              : 'bg-amber-50 text-amber-800 border-amber-300'
+                        }`}
+                      >
+                        {p.verification_status}
+                      </span>
+                      {p.is_suspended && (
+                        <span className="px-2 py-0.5 text-[10px] font-bold uppercase bg-rose-700 text-white">
+                          DISUSPEND
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 text-[10px] font-mono font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                        {p.ai_credits ?? 10} Kredit AI
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-600">
+                      {p.specialty} • {p.district}, {p.city} • {p.phone || '-'}
+                    </p>
+                    <p className="text-xs font-mono text-slate-700">
+                      STR: <strong>{p.str_number || '-'}</strong> | SIP: <strong>{p.sip_number || '-'}</strong>
+                      {p.schedule_info?.str_expiry ? ` (Exp STR: ${p.schedule_info.str_expiry})` : ''}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {p.str_doc_url && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc({ title: `Dokumen STR — ${p.name}`, url: p.str_doc_url })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[11px] font-bold text-slate-800 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Lihat Dokumen STR</span>
+                        </button>
+                      )}
+                      {p.sip_doc_url && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewDoc({ title: `Dokumen SIP — ${p.name}`, url: p.sip_doc_url })}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-[11px] font-bold text-slate-800 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Lihat Dokumen SIP</span>
+                        </button>
+                      )}
+                    </div>
+                    {p.suspended_reason && (
+                      <p className="text-[11px] text-rose-700 font-semibold">
+                        Alasan Suspend: {p.suspended_reason}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {p.verification_status !== 'verified' && (
+                      <button
+                        type="button"
+                        onClick={() => handleVerify(p, 'verified')}
+                        className="inline-flex items-center gap-1 px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Setujui STR/SIP</span>
+                      </button>
+                    )}
+                    {p.verification_status !== 'rejected' && (
+                      <button
+                        type="button"
+                        onClick={() => handleVerify(p, 'rejected')}
+                        className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                      >
+                        <ShieldAlert className="w-3.5 h-3.5" />
+                        <span>Tolak</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleSuspend(p)}
+                      className={`inline-flex items-center gap-1 px-3 py-2 text-xs font-bold uppercase tracking-wider border cursor-pointer ${
+                        p.is_suspended
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-rose-50 hover:bg-rose-700 text-rose-800 hover:text-white border-rose-300'
+                      }`}
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>{p.is_suspended ? 'Cabut Suspend' : 'Suspend'}</span>
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 2: KREDIT AI & PENGATURAN HARGA */}
+      {subTab === 'credits' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Approval Order Top-Up */}
+          <div className="lg:col-span-7 bg-white border border-slate-300">
+            <div className="p-4 border-b border-slate-300 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                Permintaan Top-Up Kredit AI ({creditOrders.length})
+              </h2>
+            </div>
+            <div className="divide-y divide-slate-200">
+              {creditOrders.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">Belum ada permintaan top-up kredit.</div>
+              ) : (
+                creditOrders.map((ord) => (
+                  <div key={ord.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">
+                          {ord.providers?.name || 'Mitra Klinik'}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase border ${
+                            ord.status === 'approved'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              : ord.status === 'rejected'
+                                ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                : 'bg-amber-50 text-amber-800 border-amber-300'
+                          }`}
+                        >
+                          {ord.status}
+                        </span>
+                      </div>
+                      <p className="text-xs font-mono text-slate-700">
+                        {ord.package_name} • <strong>+{ord.credits_amount} Kredit</strong> •{' '}
+                        <strong className="text-emerald-700">{formatRupiah(ord.price_idr)}</strong> ({ord.payment_method})
+                      </p>
+                      {ord.payment_proof_note && (
+                        <p className="text-[11px] text-slate-600">Bukti/Ref: {ord.payment_proof_note}</p>
+                      )}
+                    </div>
+                    {ord.status === 'pending' && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleProcessCreditOrder(ord, 'approved')}
+                          className="px-3 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+                        >
+                          Setujui & Tambah
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleProcessCreditOrder(ord, 'rejected')}
+                          className="px-3 py-2 bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Pengaturan Paket & Harga Custom */}
+          {pricingForm && (
+            <form onSubmit={handleSavePricing} className="lg:col-span-5 bg-white border border-slate-300 p-5 space-y-4">
+              <div className="pb-2 border-b border-slate-200">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                  Atur Paket Kredit & Harga Custom
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  1 Kredit = 1 Sesi Anamnesis AI Co-Pilot + Resume SOAP lengkap.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block swiss-label mb-1">Harga Custom / Kredit (Rp)</label>
+                  <input
+                    type="number"
+                    min={50}
+                    value={pricingForm.custom_unit_price ?? 500}
+                    onChange={(e) =>
+                      setPricingForm({ ...pricingForm, custom_unit_price: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Minimal Pilih Sendiri</label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={pricingForm.min_custom_credits ?? 10}
+                    onChange={(e) =>
+                      setPricingForm({ ...pricingForm, min_custom_credits: Number(e.target.value) || 1 })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block swiss-label mb-1">Instruksi Pembayaran Top-Up</label>
+                <textarea
+                  rows={2}
+                  value={pricingForm.payment_instructions || ''}
+                  onChange={(e) => setPricingForm({ ...pricingForm, payment_instructions: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-slate-300"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="swiss-label">Daftar Paket Preset</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPricingForm({
+                        ...pricingForm,
+                        packages: [
+                          ...(pricingForm.packages || []),
+                          { id: `pkg_${Date.now()}`, name: 'Paket Baru', credits: 100, price: 45000, badge: '' }
+                        ]
+                      })
+                    }
+                    className="inline-flex items-center gap-1 text-[11px] font-bold uppercase text-emerald-700 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Tambah Paket</span>
+                  </button>
+                </div>
+
+                {(pricingForm.packages || []).map((pkg, idx) => (
+                  <div key={pkg.id || idx} className="p-2.5 bg-slate-50 border border-slate-200 grid grid-cols-12 gap-1.5 items-center">
+                    <input
+                      type="text"
+                      value={pkg.name}
+                      onChange={(e) => {
+                        const next = [...pricingForm.packages];
+                        next[idx] = { ...pkg, name: e.target.value };
+                        setPricingForm({ ...pricingForm, packages: next });
+                      }}
+                      placeholder="Nama"
+                      className="col-span-4 px-2 py-1.5 text-xs border border-slate-300 bg-white"
+                    />
+                    <input
+                      type="number"
+                      min={1}
+                      value={pkg.credits}
+                      onChange={(e) => {
+                        const next = [...pricingForm.packages];
+                        next[idx] = { ...pkg, credits: Number(e.target.value) || 1 };
+                        setPricingForm({ ...pricingForm, packages: next });
+                      }}
+                      placeholder="Kredit"
+                      className="col-span-3 px-2 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      value={pkg.price}
+                      onChange={(e) => {
+                        const next = [...pricingForm.packages];
+                        next[idx] = { ...pkg, price: Number(e.target.value) || 0 };
+                        setPricingForm({ ...pricingForm, packages: next });
+                      }}
+                      placeholder="Harga"
+                      className="col-span-4 px-2 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPricingForm({
+                          ...pricingForm,
+                          packages: pricingForm.packages.filter((_, i) => i !== idx)
+                        })
+                      }
+                      className="col-span-1 flex items-center justify-center text-rose-600 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingPricing}
+                className="w-full py-2.5 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {savingPricing && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Simpan Pengaturan Harga Kredit</span>
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: PENGADUAN & SENGKETA */}
+      {subTab === 'reports' && (
+        <div className="bg-white border border-slate-300 divide-y divide-slate-200">
+          {reports.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">Belum ada pengaduan atau laporan sengketa.</div>
+          ) : (
+            reports.map((rep) => (
+              <div key={rep.id} className="p-4 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                      {rep.category}
+                    </span>
+                    <span className="px-2 py-0.5 text-[10px] font-bold uppercase border bg-slate-100 border-slate-300 text-slate-700">
+                      Pelapor: {rep.reporter_role}
+                    </span>
+                    <span className="px-2 py-0.5 text-[10px] font-bold uppercase border bg-amber-50 border-amber-300 text-amber-900">
+                      {rep.status}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-500">
+                    {new Date(rep.created_at).toLocaleString('id-ID')}
+                  </span>
+                </div>
+                {rep.providers?.name && (
+                  <p className="text-xs font-semibold text-slate-700">Terkait Mitra: {rep.providers.name}</p>
+                )}
+                <p className="text-xs text-slate-700 bg-slate-50 p-3 border border-slate-200">{rep.description}</p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={resolutionDrafts[rep.id] ?? (rep.admin_resolution || '')}
+                    onChange={(e) => setResolutionDrafts({ ...resolutionDrafts, [rep.id]: e.target.value })}
+                    placeholder="Tulis catatan resolusi / tindak lanjut admin..."
+                    className="flex-1 px-3 py-2 text-xs border border-slate-300"
+                  />
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateReport(rep, 'investigating')}
+                      className="px-3 py-2 bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold uppercase cursor-pointer"
+                    >
+                      Investigasi
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateReport(rep, 'resolved')}
+                      className="px-3 py-2 bg-emerald-700 text-white text-xs font-bold uppercase cursor-pointer"
+                    >
+                      Selesaikan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleUpdateReport(rep, 'dismissed')}
+                      className="px-3 py-2 bg-slate-200 text-slate-700 text-xs font-bold uppercase cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* Preview Dokumen STR/SIP */}
+      {previewDoc && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4">
+          <div className="bg-white max-w-2xl w-full border border-slate-900 overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-300 bg-slate-50">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-900">{previewDoc.title}</span>
+              <button
+                type="button"
+                onClick={() => setPreviewDoc(null)}
+                className="w-8 h-8 flex items-center justify-center border border-slate-300 bg-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-slate-100 flex items-center justify-center max-h-[75vh] overflow-auto">
+              <img src={previewDoc.url} alt={previewDoc.title} className="max-w-full max-h-[65vh] object-contain" />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

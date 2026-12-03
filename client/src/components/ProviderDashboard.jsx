@@ -38,7 +38,9 @@ import {
   PauseCircle,
   PlayCircle,
   CalendarPlus,
-  BarChart3
+  BarChart3,
+  Coins,
+  Flag
 } from 'lucide-react';
 import ProviderVisual from './ProviderVisual';
 import {
@@ -57,7 +59,10 @@ import {
   apiGetPatients,
   apiGetPatientDetail,
   apiSavePatient,
-  apiDeletePatient
+  apiDeletePatient,
+  apiGetMyCredits,
+  apiCreateCreditOrder,
+  apiCreateReport
 } from '../services/api';
 import {
   PROVIDER_KINDS,
@@ -190,12 +195,22 @@ export default function ProviderDashboard({
   const [payMethodMap, setPayMethodMap] = useState({});
   const [printingInvoice, setPrintingInvoice] = useState(null);
 
-  // Profile Form & Reviews
+  // Profile Form, Reviews, AI Credits & Reports
   const [profileForm, setProfileForm] = useState(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [togglingActive, setTogglingActive] = useState(false);
   const [reviewReplies, setReviewReplies] = useState({});
   const [replyingReviewId, setReplyingReviewId] = useState(null);
+  const [creditInfo, setCreditInfo] = useState(null);
+  const [selectedCreditPkg, setSelectedCreditPkg] = useState('starter');
+  const [customCreditsQty, setCustomCreditsQty] = useState('50');
+  const [creditPayMethod, setCreditPayMethod] = useState('transfer');
+  const [creditProofNote, setCreditProofNote] = useState('');
+  const [submittingCreditOrder, setSubmittingCreditOrder] = useState(false);
+  const [reportModal, setReportModal] = useState(null);
+  const [reportCategory, setReportCategory] = useState('Pasien Bermasalah / No-Show Berulang');
+  const [reportDesc, setReportDesc] = useState('');
+  const [submittingReport, setSubmittingReport] = useState(false);
   const [toast, setToast] = useState(null);
 
   const showToast = (msg) => {
@@ -241,11 +256,12 @@ export default function ProviderDashboard({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [provRes, bookList, invList, patList] = await Promise.all([
+      const [provRes, bookList, invList, patList, credRes] = await Promise.all([
         apiGetMyProvider(),
         apiGetProviderBookings({ status: statusFilter }),
         apiGetProviderInvoices(),
-        apiGetPatients().catch(() => [])
+        apiGetPatients().catch(() => []),
+        apiGetMyCredits().catch(() => null)
       ]);
       setProvider(provRes.provider);
       setServices(provRes.services || []);
@@ -253,6 +269,7 @@ export default function ProviderDashboard({
       setBookings(bookList);
       setInvoices(invList);
       setPatients(patList || []);
+      if (credRes) setCreditInfo(credRes);
       if (provRes.services?.[0] && !walkinServiceId) {
         setWalkinServiceId(provRes.services[0].id);
       }
@@ -974,6 +991,39 @@ export default function ProviderDashboard({
         ).toFixed(1)
       : null;
 
+  const creditBalance = creditInfo?.ai_credits ?? provider?.ai_credits ?? 10;
+  const creditPricing = creditInfo?.pricing || {
+    custom_unit_price: 500,
+    min_custom_credits: 10,
+    payment_instructions:
+      'Transfer ke rekening platform atau QRIS resmi HolistiCare, lalu cantumkan kode referensi transfer.',
+    packages: [
+      { id: 'starter', name: 'Starter 50', credits: 50, price: 25000, badge: 'Pemula' },
+      { id: 'praktek', name: 'Praktek 150', credits: 150, price: 60000, badge: 'Hemat 20%' },
+      { id: 'klinik', name: 'Klinik 500', credits: 500, price: 150000, badge: 'Terlaris • Hemat 40%' }
+    ]
+  };
+
+  const handleCreateCreditOrder = async (e) => {
+    e.preventDefault();
+    setSubmittingCreditOrder(true);
+    try {
+      await apiCreateCreditOrder({
+        package_id: selectedCreditPkg,
+        custom_credits: selectedCreditPkg === 'custom' ? Number(customCreditsQty) : undefined,
+        payment_method: creditPayMethod,
+        payment_proof_note: creditProofNote
+      });
+      setCreditProofNote('');
+      showToast('Permintaan top-up kredit AI dikirim. Menunggu persetujuan Admin Platform.');
+      loadAll();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSubmittingCreditOrder(false);
+    }
+  };
+
   const credentialWarnings = [
     { label: 'STR', date: provider?.schedule_info?.str_expiry || provider?.str_expiry },
     { label: 'SIP', date: provider?.schedule_info?.sip_expiry || provider?.sip_expiry }
@@ -1015,11 +1065,31 @@ export default function ProviderDashboard({
               </h1>
 
               <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-                {provider?.verification_status === 'verified' && (
+                <button
+                  type="button"
+                  onClick={() => setSubTab('credits')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase tracking-wider bg-amber-50 text-amber-900 border border-amber-300 hover:bg-amber-100 cursor-pointer"
+                  title="Saldo Kredit AI Co-Pilot — klik untuk top-up"
+                >
+                  <Coins className="w-3.5 h-3.5 text-amber-700" />
+                  <span>Kredit AI: {creditBalance}</span>
+                </button>
+                {provider?.verification_status === 'verified' ? (
                   <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     STR/SIP
                   </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('profile')}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>
+                      {provider?.verification_status === 'rejected' ? 'Verifikasi Ditolak' : 'Menunggu Verifikasi'}
+                    </span>
+                  </button>
                 )}
                 {provider?.schedule_info?.accepts_homecare || roleIsHomecare ? (
                   <button
@@ -1119,8 +1189,31 @@ export default function ProviderDashboard({
         </div>
       </div>
 
-      {(provider?.is_active === false || credentialWarnings.length > 0) && (
+      {(provider?.is_suspended || provider?.verification_status === 'rejected' || provider?.is_active === false || credentialWarnings.length > 0) && (
         <div className="space-y-2">
+          {provider?.is_suspended && (
+            <div className="p-3 bg-rose-700 text-white text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2 font-bold">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                Akun praktek disuspend Admin Platform{provider.suspended_reason ? `: ${provider.suspended_reason}` : '.'}
+              </span>
+            </div>
+          )}
+          {provider?.verification_status === 'rejected' && (
+            <div className="p-3 bg-rose-50 border border-rose-300 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2 font-semibold">
+                <AlertTriangle className="w-4 h-4 text-rose-700 shrink-0" />
+                Verifikasi STR/SIP ditolak Admin{provider.verification_note ? `: ${provider.verification_note}` : '. Perbarui nomor & foto dokumen di Profil.'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSubTab('profile')}
+                className="px-3 py-1.5 bg-slate-900 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Perbaiki STR/SIP
+              </button>
+            </div>
+          )}
           {provider?.is_active === false && (
             <div className="p-3 bg-rose-50 border border-rose-300 text-xs text-rose-900 flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-2 font-semibold">
@@ -1166,6 +1259,7 @@ export default function ProviderDashboard({
           { id: 'patients', label: 'Data Pasien', icon: UserPlus },
           { id: 'invoices', label: 'Billing & Invoice', icon: Receipt },
           { id: 'services', label: 'Layanan & Tarif', icon: ClipboardList },
+          { id: 'credits', label: `Kredit AI (${creditBalance})`, icon: Coins },
           { id: 'reviews', label: `Ulasan (${reviewedBookings.length})`, icon: Star },
           { id: 'profile', label: 'Profil & STR/SIP', icon: Settings2 }
         ].map((t) => {
@@ -1492,6 +1586,18 @@ export default function ProviderDashboard({
                           <span>Buat Invoice</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportModal(b);
+                          setReportCategory('Pasien Bermasalah / No-Show Berulang');
+                          setReportDesc('');
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-2 bg-white border border-slate-200 hover:border-rose-300 hover:text-rose-700 text-slate-500 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[40px]"
+                        title="Laporkan masalah/pasien ke Admin Platform"
+                      >
+                        <Flag className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 );
@@ -2135,6 +2241,240 @@ export default function ProviderDashboard({
         </div>
       )}
 
+      {/* TAB 5B: KREDIT AI CO-PILOT */}
+      {subTab === 'credits' && (
+        <div className="space-y-5">
+          <div className="bg-slate-900 text-white border border-slate-900 p-5 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <span className="text-[10px] font-mono uppercase tracking-widest text-emerald-400 block">
+                Saldo Kredit Clinical Co-Pilot AI
+              </span>
+              <h2 className="text-2xl sm:text-3xl font-extrabold font-mono mt-1">
+                {creditBalance} <span className="text-sm font-sans font-semibold text-slate-300">Kredit Tersedia</span>
+              </h2>
+              <p className="text-xs text-slate-300 mt-1">
+                1 Kredit = 1 Sesi lengkap Anamnesis Terpimpin AI + Resume Medis SOAP (tidak memotong per pesan).
+              </p>
+            </div>
+            <div className="px-4 py-2.5 bg-slate-800 border border-slate-700 text-xs">
+              <span className="block text-[10px] uppercase tracking-wider text-slate-400">Tarif Custom Satuan</span>
+              <span className="font-mono font-bold text-emerald-400 text-sm">
+                {formatRupiah(creditPricing.custom_unit_price)} / kredit
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Form Pilih Paket atau Jumlah Kredit Sendiri */}
+            <form onSubmit={handleCreateCreditOrder} className="lg:col-span-7 bg-white border border-slate-300 p-5 space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 pb-2 border-b border-slate-200">
+                Pilih Paket Kredit atau Jumlah Sendiri
+              </h3>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(creditPricing.packages || []).map((pkg) => {
+                  const active = selectedCreditPkg === pkg.id;
+                  const perUnit = Math.round((Number(pkg.price) || 0) / Math.max(1, Number(pkg.credits) || 1));
+                  return (
+                    <button
+                      key={pkg.id}
+                      type="button"
+                      onClick={() => setSelectedCreditPkg(pkg.id)}
+                      className={`p-3.5 border text-left transition-colors cursor-pointer ${
+                        active
+                          ? 'border-emerald-700 bg-emerald-50/80'
+                          : 'border-slate-300 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-extrabold text-slate-900">{pkg.name}</span>
+                        {pkg.badge && (
+                          <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase bg-emerald-700 text-white">
+                            {pkg.badge}
+                          </span>
+                        )}
+                      </div>
+                      <p className="font-mono text-lg font-extrabold text-emerald-800 mt-1">
+                        {formatRupiah(pkg.price)}
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-500">
+                        {pkg.credits} kredit • ~{formatRupiah(perUnit)}/sesi
+                      </p>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedCreditPkg('custom')}
+                  className={`p-3.5 border text-left transition-colors cursor-pointer ${
+                    selectedCreditPkg === 'custom'
+                      ? 'border-emerald-700 bg-emerald-50/80'
+                      : 'border-slate-300 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-extrabold text-slate-900">Pilih Sendiri</span>
+                    <span className="px-1.5 py-0.5 text-[10px] font-bold uppercase bg-slate-900 text-white">
+                      Custom
+                    </span>
+                  </div>
+                  <p className="font-mono text-lg font-extrabold text-slate-900 mt-1">
+                    {formatRupiah(
+                      Math.max(
+                        creditPricing.min_custom_credits || 10,
+                        parseInt(customCreditsQty, 10) || 0
+                      ) * (creditPricing.custom_unit_price || 500)
+                    )}
+                  </p>
+                  <p className="text-[11px] font-mono text-slate-500">
+                    Min {creditPricing.min_custom_credits || 10} kredit • {formatRupiah(creditPricing.custom_unit_price || 500)}/kredit
+                  </p>
+                </button>
+              </div>
+
+              {selectedCreditPkg === 'custom' && (
+                <div className="p-3 bg-slate-50 border border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                  <div>
+                    <label className="block swiss-label mb-1">
+                      Jumlah Kredit (Min {creditPricing.min_custom_credits || 10})
+                    </label>
+                    <input
+                      type="number"
+                      min={creditPricing.min_custom_credits || 10}
+                      max={10000}
+                      required
+                      value={customCreditsQty}
+                      onChange={(e) => setCustomCreditsQty(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 bg-white"
+                    />
+                  </div>
+                  <div className="text-xs">
+                    <span className="swiss-label block">Estimasi Total Bayar</span>
+                    <span className="text-lg font-extrabold font-mono text-emerald-700">
+                      {formatRupiah(
+                        (parseInt(customCreditsQty, 10) || 0) * (creditPricing.custom_unit_price || 500)
+                      )}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {creditPricing.payment_instructions && (
+                <div className="p-3 bg-amber-50 border border-amber-300 text-xs text-amber-950 leading-relaxed">
+                  <strong className="uppercase tracking-wider block mb-0.5">Instruksi Pembayaran Platform</strong>
+                  {creditPricing.payment_instructions}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block swiss-label mb-1">Metode Pembayaran</label>
+                  <select
+                    value={creditPayMethod}
+                    onChange={(e) => setCreditPayMethod(e.target.value)}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
+                  >
+                    <option value="transfer">Transfer Bank</option>
+                    <option value="qris">QRIS</option>
+                    <option value="cash">Tunai / Invoice Mitra</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Nomor Referensi / Catatan Transfer *</label>
+                  <input
+                    type="text"
+                    required
+                    value={creditProofNote}
+                    onChange={(e) => setCreditProofNote(e.target.value)}
+                    placeholder="cth: BCA a.n Klinik Hijamah 14:20"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={submittingCreditOrder}
+                className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
+              >
+                {submittingCreditOrder && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Ajukan Top-Up Kredit AI</span>
+              </button>
+            </form>
+
+            {/* Riwayat Order & Buku Besar Pemakaian */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="bg-white border border-slate-300">
+                <div className="px-4 py-3 border-b border-slate-300 bg-slate-50">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                    Riwayat Pengajuan Top-Up
+                  </h3>
+                </div>
+                <div className="divide-y divide-slate-200 max-h-64 overflow-y-auto">
+                  {(creditInfo?.orders || []).length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500">Belum ada pengajuan top-up.</div>
+                  ) : (
+                    (creditInfo?.orders || []).map((ord) => (
+                      <div key={ord.id} className="p-3.5 text-xs space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-900">{ord.package_name}</span>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold uppercase border ${
+                              ord.status === 'approved'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                : ord.status === 'rejected'
+                                  ? 'bg-rose-50 text-rose-800 border-rose-300'
+                                  : 'bg-amber-50 text-amber-800 border-amber-300'
+                            }`}
+                          >
+                            {ord.status}
+                          </span>
+                        </div>
+                        <p className="font-mono text-slate-600">
+                          +{ord.credits_amount} kredit • {formatRupiah(ord.price_idr)}
+                        </p>
+                        {ord.admin_note && <p className="text-[11px] text-slate-500">Admin: {ord.admin_note}</p>}
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              <div className="bg-white border border-slate-300">
+                <div className="px-4 py-3 border-b border-slate-300 bg-slate-50">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                    Mutasi Kredit AI Terbaru
+                  </h3>
+                </div>
+                <div className="divide-y divide-slate-200 max-h-64 overflow-y-auto">
+                  {(creditInfo?.ledger || []).length === 0 ? (
+                    <div className="p-6 text-center text-xs text-slate-500">Belum ada catatan mutasi kredit.</div>
+                  ) : (
+                    (creditInfo?.ledger || []).map((log) => (
+                      <div key={log.id} className="p-3 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <p className="font-medium text-slate-800 truncate">{log.reason}</p>
+                          <p className="text-[10px] font-mono text-slate-400">
+                            {new Date(log.created_at).toLocaleString('id-ID')}
+                          </p>
+                        </div>
+                        <div className="text-right font-mono shrink-0">
+                          <span className={`font-bold ${log.delta >= 0 ? 'text-emerald-700' : 'text-rose-700'}`}>
+                            {log.delta >= 0 ? `+${log.delta}` : log.delta}
+                          </span>
+                          <span className="block text-[10px] text-slate-500">Saldo: {log.balance_after}</span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* TAB 5: REVIEWS */}
       {subTab === 'reviews' && (
         <div className="space-y-4">
@@ -2369,7 +2709,7 @@ export default function ProviderDashboard({
                 type="text"
                 value={profileForm.str_number || ''}
                 onChange={(e) => setProfileForm({ ...profileForm, str_number: e.target.value })}
-                placeholder="Isi untuk badge terverifikasi"
+                placeholder="Diverifikasi Admin Platform"
                 className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300"
               />
             </div>
@@ -2415,6 +2755,49 @@ export default function ProviderDashboard({
                 }
                 className="w-full px-3 py-2.5 text-sm font-mono border border-slate-300 bg-white"
               />
+            </div>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 border border-slate-300 space-y-2.5">
+            <div>
+              <p className="swiss-label text-slate-800">Unggah Foto Dokumen STR & SIP (Verifikasi Admin)</p>
+              <p className="text-[11px] text-slate-500">
+                Setiap perubahan nomor atau dokumen kredensial masuk antrean verifikasi Admin Platform sebelum badge STR/SIP tampil di direktori.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { field: 'str_doc_url', label: 'Foto / Scan STR' },
+                { field: 'sip_doc_url', label: 'Foto / Scan SIP' }
+              ].map(({ field, label }) => (
+                <div key={field} className="p-3 bg-white border border-slate-200 space-y-2">
+                  <span className="swiss-label block">{label}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-900 hover:bg-emerald-700 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer">
+                      <ImagePlus className="w-3.5 h-3.5" />
+                      <span>{profileForm[field] ? 'Ganti File' : 'Unggah'}</span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleImageFileChange(field, 960, 960)}
+                        className="hidden"
+                      />
+                    </label>
+                    {profileForm[field] && (
+                      <>
+                        <span className="text-[11px] font-bold text-emerald-700">Terlampir</span>
+                        <button
+                          type="button"
+                          onClick={() => setProfileForm({ ...profileForm, [field]: null })}
+                          className="text-[11px] font-bold text-rose-700 hover:underline cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -3510,6 +3893,81 @@ export default function ProviderDashboard({
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {reportModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
+          <div className="bg-white w-full max-w-md border border-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-300 bg-slate-50">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                Laporkan Masalah ke Admin Platform
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReportModal(null)}
+                className="w-8 h-8 flex items-center justify-center border border-slate-300 bg-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSubmittingReport(true);
+                try {
+                  await apiCreateReport({
+                    target_provider_id: provider?.id || null,
+                    booking_id: reportModal.id,
+                    category: reportCategory,
+                    description: reportDesc
+                  });
+                  setReportModal(null);
+                  showToast('Laporan telah dikirim ke Admin Platform.');
+                } catch (err) {
+                  alert(err.message);
+                } finally {
+                  setSubmittingReport(false);
+                }
+              }}
+              className="p-5 space-y-3"
+            >
+              <p className="text-xs text-slate-600">
+                Booking: <strong>{reportModal.patient_name}</strong> ({reportModal.scheduled_date})
+              </p>
+              <div>
+                <label className="block swiss-label mb-1">Kategori Laporan</label>
+                <select
+                  value={reportCategory}
+                  onChange={(e) => setReportCategory(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
+                >
+                  <option value="Pasien Bermasalah / No-Show Berulang">Pasien Bermasalah / No-Show Berulang</option>
+                  <option value="Alamat Fiktif / Keamanan Homecare">Alamat Fiktif / Keamanan Lokasi Homecare</option>
+                  <option value="Sengketa Pembayaran">Sengketa Pembayaran</option>
+                  <option value="Kendala Teknis Platform">Kendala Teknis Platform</option>
+                </select>
+              </div>
+              <div>
+                <label className="block swiss-label mb-1">Uraian Kejadian *</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={reportDesc}
+                  onChange={(e) => setReportDesc(e.target.value)}
+                  placeholder="Jelaskan kronologi masalah untuk ditindaklanjuti Admin Platform..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={submittingReport}
+                className="w-full py-2.5 bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                {submittingReport ? 'Mengirim...' : 'Kirim Laporan'}
+              </button>
+            </form>
           </div>
         </div>
       )}

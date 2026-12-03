@@ -4,7 +4,9 @@ import PublicDirectory from './components/PublicDirectory';
 import PatientDashboard from './components/PatientDashboard';
 import ProviderDashboard from './components/ProviderDashboard';
 import ClinicalCopilotView from './components/ClinicalCopilotView';
+import AdminDashboard from './components/AdminDashboard';
 import AuthModal from './components/AuthModal';
+import { X } from 'lucide-react';
 import {
   getSavedAuth,
   clearAuthSession,
@@ -21,6 +23,7 @@ export default function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [pendingBookingForCopilot, setPendingBookingForCopilot] = useState(null);
   const [pendingInvoiceBookingId, setPendingInvoiceBookingId] = useState(null);
+  const [legalDocModal, setLegalDocModal] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
@@ -109,7 +112,9 @@ export default function App() {
     setAuth(nextAuth);
 
     const role = res.profile?.role;
-    if (role === 'clinic' || role === 'homecare') {
+    if (role === 'admin') {
+      setActiveTab('admin');
+    } else if (role === 'clinic' || role === 'homecare') {
       setActiveTab('provider');
     } else if (role === 'patient') {
       setActiveTab('patient');
@@ -188,9 +193,97 @@ export default function App() {
             pendingBooking={pendingBookingForCopilot}
             onClearPendingBooking={() => setPendingBookingForCopilot(null)}
             onCompleteBookingAndInvoice={handleCompleteBookingAndInvoice}
+            initialCredits={auth?.provider?.ai_credits ?? null}
+            onGoToCredits={() => setActiveTab('provider')}
           />
         )}
+
+        {activeTab === 'admin' && role === 'admin' && <AdminDashboard />}
       </div>
+
+      <footer className="bg-white border-t border-slate-300 py-4 px-4 sm:px-8 text-xs text-slate-500">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <span className="font-semibold text-slate-700">
+            HolistiCare Platform • Ekosistem Klinik, Praktik Mandiri & Homecare
+          </span>
+          <div className="flex flex-wrap items-center gap-4 text-[11px] font-bold uppercase tracking-wider">
+            <button
+              type="button"
+              onClick={() => setLegalDocModal('privacy')}
+              className="hover:text-emerald-700 cursor-pointer"
+            >
+              Kebijakan Privasi (UU PDP)
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalDocModal('disclaimer')}
+              className="hover:text-emerald-700 cursor-pointer"
+            >
+              Disclaimer Medis AI
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalDocModal('terms')}
+              className="hover:text-emerald-700 cursor-pointer"
+            >
+              Syarat & Ketentuan
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      {legalDocModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
+          <div className="bg-white w-full max-w-lg border border-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-300 bg-slate-50">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                {legalDocModal === 'privacy' && 'Kebijakan Privasi & Perlindungan Data Medis (UU PDP)'}
+                {legalDocModal === 'disclaimer' && 'Disclaimer Medis & Penggunaan AI Co-Pilot'}
+                {legalDocModal === 'terms' && 'Syarat & Ketentuan Platform HolistiCare'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setLegalDocModal(null)}
+                className="w-8 h-8 flex items-center justify-center border border-slate-300 bg-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 text-xs text-slate-700 space-y-2.5 leading-relaxed max-h-[70vh] overflow-y-auto">
+              {legalDocModal === 'privacy' && (
+                <>
+                  <p>
+                    Data identitas, keluhan medis, riwayat alergi, tanda vital, dan catatan SOAP pasien dilindungi dengan isolasi akses berbasis akun (Row Level Security) dan hanya dapat diakses oleh pasien bersangkutan serta penyedia jasa yang menanganinya.
+                  </p>
+                  <p>
+                    Penyedia jasa wajib menjaga kerahasiaan data pasien sesuai ketentuan peraturan perundang-undangan kesehatan dan Perlindungan Data Pribadi (UU PDP) yang berlaku.
+                  </p>
+                </>
+              )}
+              {legalDocModal === 'disclaimer' && (
+                <>
+                  <p>
+                    Fitur <strong>Clinical Co-Pilot AI</strong> merupakan alat bantu dokumentasi dan penunjang keputusan klinis (<em>decision support</em>). Hasil analisis AI bukan merupakan diagnosis medis final atau pengganti pemeriksaan fisik langsung oleh tenaga kesehatan berwenang.
+                  </p>
+                  <p>
+                    Seluruh keputusan klinis, resep, dan tindakan medis sepenuhnya menjadi tanggung jawab profesional tenaga kesehatan pemegang STR/SIP yang sah. Untuk kondisi gawat darurat, segera ke IGD terdekat atau hubungi <strong>119</strong>.
+                  </p>
+                </>
+              )}
+              {legalDocModal === 'terms' && (
+                <>
+                  <p>
+                    Setiap mitra klinik dan tenaga kesehatan wajib memiliki izin praktik (STR/SIP) aktif yang diverifikasi oleh Admin Platform. Platform berhak menonaktifkan akun (<em>suspend</em>) apabila ditemukan pelanggaran kode etik, data palsu, atau laporan insiden terkonfirmasi.
+                  </p>
+                  <p>
+                    Pemakaian sesi Clinical Co-Pilot AI menggunakan sistem Kredit AI (1 kredit per sesi anamnesis & SOAP) yang dapat diisi ulang melalui menu Kredit AI di Dashboard Praktek.
+                  </p>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <AuthModal
         isOpen={isAuthOpen}

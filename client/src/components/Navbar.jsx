@@ -9,7 +9,8 @@ import {
   LogOut,
   UserCheck,
   Bell,
-  CheckCheck
+  CheckCheck,
+  ShieldCheck
 } from 'lucide-react';
 
 export default function Navbar({
@@ -43,7 +44,8 @@ export default function Navbar({
     { id: 'directory', label: 'Direktori', fullLabel: 'Direktori Layanan', icon: Search, visible: true },
     { id: 'patient', label: 'Booking', fullLabel: 'Booking Saya', icon: CalendarCheck, visible: role === 'patient' },
     { id: 'provider', label: 'Manajemen', fullLabel: 'Dashboard Praktek', icon: Building2, visible: isPractitioner },
-    { id: 'copilot', label: 'Co-Pilot', fullLabel: 'Clinical Co-Pilot AI', icon: Stethoscope, visible: isPractitioner }
+    { id: 'copilot', label: 'Co-Pilot', fullLabel: 'Clinical Co-Pilot AI', icon: Stethoscope, visible: isPractitioner },
+    { id: 'admin', label: 'Admin', fullLabel: 'Admin Platform', icon: ShieldCheck, visible: role === 'admin' }
   ].filter((item) => item.visible);
 
   return (
@@ -159,7 +161,8 @@ export default function Navbar({
                                 if (
                                   n.target_tab &&
                                   ((n.target_tab === 'patient' && role === 'patient') ||
-                                    (n.target_tab === 'provider' && isPractitioner))
+                                    (n.target_tab === 'provider' && isPractitioner) ||
+                                    (n.target_tab === 'admin' && role === 'admin'))
                                 ) {
                                   onChangeTab(n.target_tab);
                                 }
@@ -199,7 +202,13 @@ export default function Navbar({
                       {auth.profile?.full_name || auth.user.email}
                     </div>
                     <div className="text-[10px] text-emerald-800 font-bold uppercase tracking-wider">
-                      {role === 'clinic' ? 'Klinik / Dokter' : role === 'homecare' ? 'Perawat / Bidan' : 'Pasien'}
+                      {role === 'admin'
+                        ? 'Admin Platform'
+                        : role === 'clinic'
+                          ? 'Klinik / Dokter'
+                          : role === 'homecare'
+                            ? 'Perawat / Bidan'
+                            : 'Pasien'}
                     </div>
                   </div>
                 </div>

@@ -53,12 +53,19 @@ export async function createBooking(req, res) {
 
     const { data: provider, error: provError } = await req.db
       .from('providers')
-      .select('id, owner_id, name, provider_kind, schedule_info, homecare_fee, is_active')
+      .select('*')
       .eq('id', provider_id)
       .single();
 
     if (provError || !provider) {
       return res.status(404).json({ success: false, message: 'Penyedia layanan tidak ditemukan.' });
+    }
+
+    if (provider.is_suspended === true) {
+      return res.status(403).json({
+        success: false,
+        message: 'Penyedia layanan ini sedang dinonaktifkan sementara oleh Admin Platform.'
+      });
     }
 
     if (provider.is_active === false) {

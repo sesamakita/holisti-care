@@ -24,6 +24,25 @@ export async function startSession(req, res) {
     const providerId = req.provider?.id || null;
     const dbOpts = { db: req.db, providerId };
 
+    if (req.provider?.is_suspended === true) {
+      return res.status(403).json({
+        success: false,
+        message: 'Akun praktek Anda sedang disuspend oleh Admin Platform. Layanan AI Co-Pilot dinonaktifkan sementara.'
+      });
+    }
+
+    let remainingCredits = req.provider?.ai_credits;
+    if (req.provider && remainingCredits !== undefined && remainingCredits !== null) {
+      if (Number(remainingCredits) <= 0) {
+        return res.status(402).json({
+          success: false,
+          code: 'INSUFFICIENT_AI_CREDITS',
+          message:
+            'Saldo Kredit AI Co-Pilot Anda habis (0 kredit). Silakan ajukan top-up kredit di tab Kredit AI pada Dashboard Praktek.'
+        });
+      }
+    }
+
     let booking = null;
     if (bookingId) {
       const { data: bData } = await req.db
@@ -130,6 +149,29 @@ export async function startSession(req, res) {
     // Sinkronisasi awal ke Supabase (await agar aman di Vercel Serverless)
     await syncSessionToSupabase(sessionData, dbOpts).catch(err => console.error('Supabase sync error on start:', err));
 
+    // Potong 1 Kredit AI untuk sesi ini (jika kolom ai_credits tersedia)
+    let nextCreditsBalance = remainingCredits ?? null;
+    if (req.provider && remainingCredits !== undefined && remainingCredits !== null) {
+      nextCreditsBalance = Math.max(0, Number(remainingCredits) - 1);
+      const { error: creditErr } = await req.db
+        .from('providers')
+        .update({ ai_credits: nextCreditsBalance, updated_at: new Date().toISOString() })
+        .eq('id', req.provider.id);
+
+      if (!creditErr) {
+        await req.db
+          .from('ai_credit_ledger')
+          .insert({
+            provider_id: req.provider.id,
+            delta: -1,
+            balance_after: nextCreditsBalance,
+            reason: `Pemakaian 1 Sesi AI Co-Pilot (${activePatient?.name || 'Pasien'})`,
+            reference_id: sessionId
+          })
+          .catch(() => {});
+      }
+    }
+
     return res.json({
       success: true,
       sessionId,
@@ -137,6 +179,7 @@ export async function startSession(req, res) {
       greeting,
       patient: activePatient,
       vitalSigns: vitalSigns || null,
+      ai_credits_remaining: nextCreditsBalance,
       session: sessionData
     });
   } catch (error) {

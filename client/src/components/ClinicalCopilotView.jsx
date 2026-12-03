@@ -21,7 +21,8 @@ import {
   Stethoscope,
   Users,
   History,
-  RotateCcw
+  RotateCcw,
+  Coins
 } from 'lucide-react';
 
 function UrgencyBadge({ urgencyLevel }) {
@@ -52,7 +53,9 @@ function UrgencyBadge({ urgencyLevel }) {
 export default function ClinicalCopilotView({
   pendingBooking,
   onClearPendingBooking,
-  onCompleteBookingAndInvoice
+  onCompleteBookingAndInvoice,
+  initialCredits = null,
+  onGoToCredits
 }) {
   const [sessionId, setSessionId] = useState(null);
   const [activeBookingId, setActiveBookingId] = useState(null);
@@ -86,6 +89,7 @@ export default function ClinicalCopilotView({
   const [isPatientsOpen, setIsPatientsOpen] = useState(false);
   const [soapReport, setSoapReport] = useState(null);
   const [therapyMode, setTherapyMode] = useState('adaptive'); // 'adaptive' | 'integrative'
+  const [aiCredits, setAiCredits] = useState(initialCredits);
 
   // Mobile/Tablet view switcher: 'chat' | 'panel'
   const [mobilePane, setMobilePane] = useState('chat');
@@ -95,6 +99,9 @@ export default function ClinicalCopilotView({
       setErrorMessage(null);
       setIsLoading(true);
       const res = await apiStartSession(triageData);
+      if (res.ai_credits_remaining !== undefined && res.ai_credits_remaining !== null) {
+        setAiCredits(res.ai_credits_remaining);
+      }
       setSessionId(res.sessionId);
       setActiveBookingId(triageData.bookingId || res.session?.bookingId || null);
       setSessionTurn(res.turn);
@@ -323,17 +330,29 @@ export default function ClinicalCopilotView({
   return (
     <div className="flex flex-col flex-1 bg-slate-100 pb-16 md:pb-0">
       {errorMessage && (
-        <div className="bg-rose-50 border-b border-rose-300 px-4 py-2.5 text-xs text-rose-800 flex items-center justify-between">
-          <div className="flex items-center gap-2 max-w-7xl mx-auto w-full">
+        <div className="bg-rose-50 border-b border-rose-300 px-4 py-2.5 text-xs text-rose-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 max-w-7xl mx-auto w-full flex-1">
             <AlertCircle className="w-4 h-4 text-rose-700 shrink-0" />
             <span>{errorMessage}</span>
           </div>
-          <button
-            onClick={() => setErrorMessage(null)}
-            className="text-rose-600 hover:text-rose-900 text-xs font-bold uppercase tracking-wider px-2 cursor-pointer"
-          >
-            Tutup
-          </button>
+          <div className="flex items-center gap-2">
+            {onGoToCredits && /kredit/i.test(errorMessage) && (
+              <button
+                type="button"
+                onClick={onGoToCredits}
+                className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-700 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+              >
+                <Coins className="w-3.5 h-3.5" />
+                <span>Isi Kredit AI</span>
+              </button>
+            )}
+            <button
+              onClick={() => setErrorMessage(null)}
+              className="text-rose-600 hover:text-rose-900 text-xs font-bold uppercase tracking-wider px-2 cursor-pointer"
+            >
+              Tutup
+            </button>
+          </div>
         </div>
       )}
 
@@ -432,6 +451,20 @@ export default function ClinicalCopilotView({
                   </span>
                   <strong className="text-slate-900">#{sessionTurn}</strong>
                 </div>
+                {aiCredits !== null && (
+                  <button
+                    type="button"
+                    onClick={onGoToCredits}
+                    className="flex items-center justify-between px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[11px] font-mono text-indigo-900 cursor-pointer"
+                    title="Klik untuk isi ulang kredit AI"
+                  >
+                    <span className="flex items-center gap-1.5 font-sans font-bold uppercase tracking-wider">
+                      <Coins className="w-3.5 h-3.5 text-indigo-700" />
+                      Kredit AI
+                    </span>
+                    <strong>{aiCredits}</strong>
+                  </button>
+                )}
               </div>
             </div>
 

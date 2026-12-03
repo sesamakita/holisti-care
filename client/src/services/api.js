@@ -9,6 +9,7 @@ const DIRECTORY_BASE = '/api/directory';
 const PROVIDER_BASE = '/api/provider';
 const BOOKINGS_BASE = '/api/bookings';
 const NOTIF_BASE = '/api/notifications';
+const PLATFORM_BASE = '/api/platform';
 
 const AUTH_STORAGE_KEY = 'holisticare_auth_session';
 
@@ -291,6 +292,77 @@ export async function apiMarkInvoicePaid(id, payment_method = 'cash') {
   return requestJson(`${PROVIDER_BASE}/invoices/${id}/pay`, {
     method: 'PATCH',
     body: JSON.stringify({ payment_method })
+  });
+}
+
+export async function apiGetMyCredits() {
+  return requestJson(`${PROVIDER_BASE}/credits`);
+}
+
+export async function apiCreateCreditOrder(payload) {
+  return requestJson(`${PROVIDER_BASE}/credits/order`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+/**
+ * ========================================================
+ * API PLATFORM, PENGADUAN & ADMIN PEMILIK PLATFORM
+ * ========================================================
+ */
+
+export async function apiGetCreditPricing() {
+  return requestJson(`${PLATFORM_BASE}/pricing`);
+}
+
+export async function apiCreateReport(payload) {
+  return requestJson(`${PLATFORM_BASE}/reports`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiGetMyReports() {
+  return requestJson(`${PLATFORM_BASE}/reports/mine`);
+}
+
+export async function apiGetAdminOverview() {
+  return requestJson(`${PLATFORM_BASE}/admin/overview`);
+}
+
+export async function apiAdminVerifyProvider(id, payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/providers/${id}/verify`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminToggleSuspend(id, payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/providers/${id}/suspend`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminProcessCreditOrder(id, payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/credit-orders/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminUpdateCreditPricing(payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/pricing`, {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminResolveReport(id, payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/reports/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
   });
 }
 

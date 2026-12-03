@@ -16,14 +16,16 @@ import {
   ShieldCheck,
   AlertTriangle,
   CalendarClock,
-  X
+  X,
+  Flag
 } from 'lucide-react';
 import {
   apiGetMyBookings,
   apiCancelBooking,
   apiRescheduleBooking,
   apiReviewBooking,
-  apiUpdateMe
+  apiUpdateMe,
+  apiCreateReport
 } from '../services/api';
 import { BOOKING_STATUS_META, PROVIDER_KIND_MAP, formatRupiah } from '../utils/holisticareHelpers';
 import RegionSelector from './RegionSelector';
@@ -33,6 +35,10 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [reportTarget, setReportTarget] = useState(null);
+  const [reportCategory, setReportCategory] = useState('Keluhan Layanan / Tarif');
+  const [reportDesc, setReportDesc] = useState('');
+  const [submittingReport, setSubmittingReport] = useState(false);
   const [toast, setToast] = useState(null);
 
   // Modals: cancel, reschedule, review, invoice receipt, medical summary
@@ -497,6 +503,19 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                               )}
                             </span>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReportTarget(b);
+                              setReportCategory('Keluhan Layanan / Tarif');
+                              setReportDesc('');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-rose-50 border border-slate-300 hover:border-rose-300 text-slate-600 hover:text-rose-700 text-[11px] font-bold uppercase tracking-wider cursor-pointer min-h-[38px]"
+                          >
+                            <Flag className="w-3 h-3" />
+                            <span>Laporkan</span>
+                          </button>
                         </div>
 
                         {inv && (
@@ -969,6 +988,81 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
           </div>
         );
       })()}
+
+      {reportTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
+          <div className="bg-white w-full max-w-md border border-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-300 bg-slate-50">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                Laporkan Masalah ke Admin Platform
+              </h3>
+              <button
+                type="button"
+                onClick={() => setReportTarget(null)}
+                className="w-8 h-8 flex items-center justify-center border border-slate-300 bg-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setSubmittingReport(true);
+                try {
+                  await apiCreateReport({
+                    target_provider_id: reportTarget.provider_id,
+                    booking_id: reportTarget.id,
+                    category: reportCategory,
+                    description: reportDesc
+                  });
+                  setReportTarget(null);
+                  alert('Pengaduan Anda telah dikirim ke Admin Platform HolistiCare.');
+                } catch (err) {
+                  alert(err.message);
+                } finally {
+                  setSubmittingReport(false);
+                }
+              }}
+              className="p-5 space-y-3"
+            >
+              <p className="text-xs text-slate-600">
+                Mitra terkait: <strong>{reportTarget.providers?.name}</strong> ({reportTarget.scheduled_date})
+              </p>
+              <div>
+                <label className="block swiss-label mb-1">Kategori Pengaduan</label>
+                <select
+                  value={reportCategory}
+                  onChange={(e) => setReportCategory(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
+                >
+                  <option value="Keluhan Layanan / Tarif">Keluhan Layanan / Tarif Tidak Sesuai</option>
+                  <option value="Dugaan Kredensial / Etik">Dugaan Masalah Etik / Kredensial</option>
+                  <option value="Pembatalan Sepihak / Tidak Datang">Pembatalan Sepihak / Nakes Tidak Datang</option>
+                  <option value="Lainnya">Lainnya</option>
+                </select>
+              </div>
+              <div>
+                <label className="block swiss-label mb-1">Uraian Kejadian *</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={reportDesc}
+                  onChange={(e) => setReportDesc(e.target.value)}
+                  placeholder="Jelaskan kronologi masalah agar Admin Platform dapat menindaklanjuti..."
+                  className="w-full px-3 py-2 text-sm border border-slate-300"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={submittingReport}
+                className="w-full py-2.5 bg-rose-700 hover:bg-rose-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer"
+              >
+                {submittingReport ? 'Mengirim...' : 'Kirim Pengaduan'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
