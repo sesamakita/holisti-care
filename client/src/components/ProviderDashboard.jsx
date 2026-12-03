@@ -1006,80 +1006,93 @@ export default function ProviderDashboard({
 
       {/* Top Practice Header + KPI Swiss Grid */}
       <div className="border border-slate-300 bg-slate-300 gap-px grid grid-cols-1 lg:grid-cols-12">
-        <div className="lg:col-span-7 bg-white p-5 flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+        <div className="lg:col-span-7 bg-white flex flex-col justify-between">
+          <div className="p-5 space-y-2">
+            {/* Baris 1: Nama Klinik Besar (Kiri) + Badges (Kanan) */}
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight leading-tight">
                 {provider?.name || 'Praktek Saya'}
               </h1>
-              {provider?.verification_status === 'verified' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  STR/SIP
-                </span>
-              )}
-              {provider?.schedule_info?.accepts_homecare || roleIsHomecare ? (
-                <button
-                  type="button"
-                  onClick={() => setSubTab('services')}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-800 border border-indigo-300 hover:bg-indigo-100 cursor-pointer"
-                  title="Klik untuk atur tarif panggilan ke rumah"
-                >
-                  <Home className="w-3 h-3" />
-                  <span>
-                    Homecare Aktif • Transport{' '}
-                    {Number(provider?.homecare_fee) > 0
-                      ? formatRupiah(provider.homecare_fee)
-                      : 'Rp 0 / Kesepakatan'}
+
+              <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                {provider?.verification_status === 'verified' && (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    STR/SIP
                   </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setSubTab('services')}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-300 hover:bg-slate-200 cursor-pointer"
-                  title="Klik untuk mengaktifkan layanan & tarif panggilan ke rumah"
-                >
-                  <Home className="w-3 h-3" />
-                  <span>Klinik Saja (Homecare Nonaktif)</span>
-                </button>
-              )}
+                )}
+                {provider?.schedule_info?.accepts_homecare || roleIsHomecare ? (
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('services')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-800 border border-indigo-300 hover:bg-indigo-100 cursor-pointer"
+                    title="Klik untuk atur tarif panggilan ke rumah"
+                  >
+                    <Home className="w-3 h-3" />
+                    <span>
+                      Homecare Aktif • Transport{' '}
+                      {Number(provider?.homecare_fee) > 0
+                        ? formatRupiah(provider.homecare_fee)
+                        : 'Rp 0 / Kesepakatan'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('services')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-600 border border-slate-300 hover:bg-slate-200 cursor-pointer"
+                    title="Klik untuk mengaktifkan layanan & tarif panggilan ke rumah"
+                  >
+                    <Home className="w-3 h-3" />
+                    <span>Klinik Saja (Homecare Nonaktif)</span>
+                  </button>
+                )}
+              </div>
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              {provider?.specialty} • {provider?.district}, {provider?.city}
-            </p>
+
+            {/* Baris 2: Spesialisasi (Kiri) + Lokasi (Kanan) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-slate-600">{provider?.specialty}</span>
+              <span className="inline-flex items-center gap-1 text-slate-600 font-medium">
+                <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span>{[provider?.district, provider?.city].filter(Boolean).join(', ')}</span>
+              </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          {/* Baris Bawah: 3 Tombol Aksi Penuh Sebaris */}
+          <div className={`grid ${roleIsHomecare ? 'grid-cols-2' : 'grid-cols-3'} bg-slate-300 gap-px border-t border-slate-300`}>
             <button
               type="button"
               disabled={togglingActive}
               onClick={handleTogglePracticeActive}
-              className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-bold uppercase tracking-wider border cursor-pointer min-h-[44px] ${
+              className={`flex items-center justify-center gap-1.5 px-3 py-3 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px] transition-colors ${
                 provider?.is_active === false
-                  ? 'bg-rose-50 text-rose-800 border-rose-300 hover:bg-rose-100'
-                  : 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                  ? 'bg-rose-50 text-rose-800 hover:bg-rose-100'
+                  : 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
               }`}
               title="Hak mengatur jam buka / tutup praktek sementara"
             >
-              <Power className="w-3.5 h-3.5" />
-              <span>{provider?.is_active === false ? 'Praktek Tutup' : 'Praktek Buka'}</span>
+              <Power className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{provider?.is_active === false ? 'Praktek Tutup' : 'Praktek Buka'}</span>
             </button>
             {!roleIsHomecare && (
               <button
+                type="button"
                 onClick={() => openWalkinForPatient(null)}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
+                className="flex items-center justify-center gap-1.5 px-3 py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px] transition-colors"
               >
-                <Plus className="w-4 h-4" />
-                <span>Antrean Walk-In</span>
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="truncate">Antrean Walk-In</span>
               </button>
             )}
             <button
+              type="button"
               onClick={loadAll}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-white border border-slate-300 hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
+              className="flex items-center justify-center gap-1.5 px-3 py-3 bg-white hover:bg-slate-900 hover:text-white text-slate-700 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px] transition-colors"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Refresh</span>
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
             </button>
           </div>
         </div>
