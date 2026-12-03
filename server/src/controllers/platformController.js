@@ -1,4 +1,13 @@
 import { createNotification } from '../services/notificationService.js';
+import { supabaseAdmin } from '../services/supabaseService.js';
+import {
+  DEFAULT_BOOKING_FEE_CONFIG,
+  loadBookingFeeConfig,
+  sanitizeBookingFeeConfig,
+  verifyWebhookSignature,
+  settleBookingFeeTransaction,
+  refundBookingFeeTransaction
+} from '../services/paymentGatewayService.js';
 
 export const DEFAULT_CREDIT_PRICING = {
   custom_unit_price: 500,
@@ -41,6 +50,16 @@ export async function getCreditPricing(req, res) {
     return res.json({ success: true, pricing });
   } catch (err) {
     console.error('getCreditPricing error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function getBookingFeeConfig(req, res) {
+  try {
+    const bookingFeeConfig = await loadBookingFeeConfig(req.db);
+    return res.json({ success: true, bookingFeeConfig });
+  } catch (err) {
+    console.error('getBookingFeeConfig error:', err);
     return res.status(500).json({ success: false, message: err.message });
   }
 }
@@ -213,34 +232,55 @@ export async function getMyReports(req, res) {
 
 export async function getAdminOverview(req, res) {
   try {
-    const [providersRes, ordersRes, reportsRes, bookingsCountRes, patientsCountRes, pricing] =
-      await Promise.all([
-        req.db
-          .from('providers')
-          .select('*')
-          .order('created_at', { ascending: false }),
-        req.db
-          .from('ai_credit_orders')
-          .select('*, providers(name, city, owner_id)')
-          .order('created_at', { ascending: false })
-          .limit(100),
-        req.db
-          .from('platform_reports')
-          .select('*, providers(name)')
-          .order('created_at', { ascending: false })
-          .limit(100),
-        req.db.from('bookings').select('id', { count: 'exact', head: true }),
-        req.db.from('patients').select('id', { count: 'exact', head: true }),
-        loadCreditPricing(req.db)
-      ]);
+    const [
+      providersRes,
+      ordersRes,
+      reportsRes,
+      bookingsCountRes,
+      patientsCountRes,
+      pricing,
+      bookingFeeConfig,
+      paymentTxRes
+    ] = await Promise.all([
+      req.db
+        .from('providers')
+        .select('*')
+        .order('created_at', { ascending: false }),
+      req.db
+        .from('ai_credit_orders')
+        .select('*, providers(name, city, owner_id)')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      req.db
+        .from('platform_reports')
+        .select('*, providers(name)')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      req.db.from('bookings').select('id', { count: 'exact', head: true }),
+      req.db.from('patients').select('id', { count: 'exact', head: true }),
+      loadCreditPricing(req.db),
+      loadBookingFeeConfig(req.db),
+      req.db
+        .from('platform_payment_transactions')
+        .select('*, providers(name), bookings(patient_name, scheduled_date, status, booking_type)')
+        .order('created_at', { ascending: false })
+        .limit(100)
+    ]);
 
     const providers = providersRes.error ? [] : (providersRes.data || []);
     const creditOrders = ordersRes.error ? [] : (ordersRes.data || []);
     const reports = reportsRes.error ? [] : (reportsRes.data || []);
+    const paymentTransactions = paymentTxRes.error ? [] : (paymentTxRes.data || []);
 
     const approvedCreditRevenue = creditOrders
       .filter((o) => o.status === 'approved')
       .reduce((sum, o) => sum + (Number(o.price_idr) || 0), 0);
+
+    const paidBookingFeeRevenue = paymentTransactions
+      .filter((t) => t.status === 'paid')
+      .reduce((sum, t) => sum + (Number(t.amount_idr) || 0), 0);
+
+    const pendingPaymentTransactions = paymentTransactions.filter((t) => t.status === 'pending').length;
 
     return res.json({
       success: true,
@@ -252,12 +292,16 @@ export async function getAdminOverview(req, res) {
         totalPatients: patientsCountRes.count || 0,
         pendingCreditOrders: creditOrders.filter((o) => o.status === 'pending').length,
         openReports: reports.filter((r) => ['open', 'investigating'].includes(r.status)).length,
-        approvedCreditRevenue
+        approvedCreditRevenue,
+        paidBookingFeeRevenue,
+        pendingPaymentTransactions
       },
       providers,
       creditOrders,
       reports,
-      pricing
+      pricing,
+      bookingFeeConfig,
+      paymentTransactions
     });
   } catch (err) {
     console.error('getAdminOverview error:', err);
@@ -513,6 +557,161 @@ export async function resolveReport(req, res) {
     return res.json({ success: true, report: data });
   } catch (err) {
     console.error('resolveReport error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function updateBookingFeeConfig(req, res) {
+  try {
+    const raw = req.body || {};
+    const sanitized = sanitizeBookingFeeConfig({
+      ...DEFAULT_BOOKING_FEE_CONFIG,
+      ...raw
+    });
+
+    const { data, error } = await req.db
+      .from('platform_settings')
+      .upsert({
+        key: 'booking_fee_config',
+        value: sanitized,
+        updated_at: new Date().toISOString()
+      })
+      .select()
+      .single();
+
+    if (error) throw error;
+    return res.json({ success: true, bookingFeeConfig: data.value });
+  } catch (err) {
+    console.error('updateBookingFeeConfig error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function processPaymentTransaction(req, res) {
+  try {
+    const { id } = req.params;
+    const { action, reason } = req.body || {};
+
+    if (!['mark_paid', 'mark_refunded', 'mark_expired'].includes(action)) {
+      return res.status(400).json({ success: false, message: 'Aksi transaksi tidak valid.' });
+    }
+
+    const { data: tx, error: txErr } = await req.db
+      .from('platform_payment_transactions')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (txErr) throw txErr;
+    if (!tx) {
+      return res.status(404).json({ success: false, message: 'Transaksi pembayaran tidak ditemukan.' });
+    }
+
+    if (action === 'mark_paid') {
+      const result = await settleBookingFeeTransaction(req.db, {
+        orderCode: tx.order_code,
+        paymentChannel: tx.payment_channel || 'manual_admin',
+        rawPayload: { verified_by_admin: req.user?.id, verified_at: new Date().toISOString() }
+      });
+      return res.json({ success: true, ...result });
+    }
+
+    if (action === 'mark_refunded') {
+      await refundBookingFeeTransaction(req.db, {
+        bookingId: tx.booking_id,
+        reason: reason?.trim() || 'Refund dikonfirmasi oleh Admin Platform.'
+      });
+      return res.json({ success: true, message: 'Transaksi ditandai refunded.' });
+    }
+
+    const { data: expiredTx, error: expErr } = await req.db
+      .from('platform_payment_transactions')
+      .update({ status: 'expired', updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .select()
+      .single();
+    if (expErr) throw expErr;
+    return res.json({ success: true, transaction: expiredTx });
+  } catch (err) {
+    console.error('processPaymentTransaction error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function handlePaymentWebhook(req, res) {
+  try {
+    const { gateway } = req.params;
+    if (!['midtrans', 'xendit', 'manual_ready'].includes(gateway)) {
+      return res.status(400).json({ success: false, message: 'Gateway tidak dikenali.' });
+    }
+
+    const isValid = verifyWebhookSignature({
+      gateway,
+      headers: req.headers,
+      body: req.body || {}
+    });
+
+    if (!isValid) {
+      return res.status(401).json({ success: false, message: 'Signature webhook tidak valid.' });
+    }
+
+    const body = req.body || {};
+    let orderCode = null;
+    let isPaid = false;
+    let isFailedOrExpired = false;
+    let gatewayTxId = null;
+    let paymentChannel = gateway;
+
+    if (gateway === 'midtrans') {
+      orderCode = body.order_id;
+      gatewayTxId = body.transaction_id || null;
+      paymentChannel = body.payment_type || 'midtrans';
+      const txStatus = String(body.transaction_status || '').toLowerCase();
+      const fraudStatus = String(body.fraud_status || '').toLowerCase();
+      isPaid = txStatus === 'settlement' || (txStatus === 'capture' && fraudStatus !== 'deny' && fraudStatus !== 'challenge');
+      isFailedOrExpired = ['expire', 'cancel', 'deny', 'failure'].includes(txStatus);
+    } else if (gateway === 'xendit') {
+      orderCode = body.external_id;
+      gatewayTxId = body.id || null;
+      paymentChannel = body.payment_channel || body.payment_method || 'xendit';
+      const txStatus = String(body.status || '').toUpperCase();
+      isPaid = txStatus === 'PAID' || txStatus === 'SETTLED';
+      isFailedOrExpired = ['EXPIRED', 'FAILED'].includes(txStatus);
+    } else {
+      orderCode = body.order_code;
+      isPaid = body.status === 'paid';
+      isFailedOrExpired = ['expired', 'failed'].includes(body.status);
+    }
+
+    if (!orderCode) {
+      return res.status(400).json({ success: false, message: 'order_code / order_id tidak ditemukan di payload webhook.' });
+    }
+
+    if (isPaid) {
+      const result = await settleBookingFeeTransaction(supabaseAdmin, {
+        orderCode,
+        gatewayTransactionId: gatewayTxId,
+        paymentChannel,
+        rawPayload: body
+      });
+      return res.json({ success: true, settled: true, alreadyPaid: result.alreadyPaid });
+    }
+
+    if (isFailedOrExpired) {
+      await supabaseAdmin
+        .from('platform_payment_transactions')
+        .update({
+          status: 'expired',
+          gateway_raw_payload: body,
+          updated_at: new Date().toISOString()
+        })
+        .eq('order_code', orderCode)
+        .eq('status', 'pending');
+    }
+
+    return res.json({ success: true, settled: false });
+  } catch (err) {
+    console.error('handlePaymentWebhook error:', err);
     return res.status(500).json({ success: false, message: err.message });
   }
 }

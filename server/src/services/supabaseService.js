@@ -2,8 +2,12 @@ import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = process.env.SUPABASE_URL || 'https://ltvsjksybqrfwdplmpdr.supabase.co';
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imx0dnNqa3N5YnFyZndkcGxtcGRyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTM2NDYwMTAsImV4cCI6MjEwOTIyMjAxMH0.SKMcIyv8dNili0HIQ-m6yQKK13E9URB0YNtT3mulo64';
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+export const supabaseAdmin = supabaseServiceKey
+  ? createClient(supabaseUrl, supabaseServiceKey)
+  : supabase;
 
 /**
  * Membuat instance Supabase client terautentikasi per-request agar RLS bekerja sesuai user JWT

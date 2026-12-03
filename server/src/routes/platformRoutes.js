@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { optionalAuth, requireAuth, requireRole } from '../middleware/authMiddleware.js';
 import {
   getCreditPricing,
+  getBookingFeeConfig,
   createReport,
   getMyReports,
   getAdminOverview,
@@ -9,12 +10,17 @@ import {
   toggleSuspendProvider,
   processCreditOrder,
   updateCreditPricing,
+  updateBookingFeeConfig,
+  processPaymentTransaction,
+  handlePaymentWebhook,
   resolveReport
 } from '../controllers/platformController.js';
 
 const router = Router();
 
 router.get('/pricing', optionalAuth, getCreditPricing);
+router.get('/booking-fee-config', optionalAuth, getBookingFeeConfig);
+router.post('/payments/webhook/:gateway', handlePaymentWebhook);
 
 router.post('/reports', requireAuth, createReport);
 router.get('/reports/mine', requireAuth, getMyReports);
@@ -24,6 +30,8 @@ router.patch('/admin/providers/:id/verify', requireAuth, requireRole('admin'), v
 router.patch('/admin/providers/:id/suspend', requireAuth, requireRole('admin'), toggleSuspendProvider);
 router.patch('/admin/credit-orders/:id', requireAuth, requireRole('admin'), processCreditOrder);
 router.put('/admin/pricing', requireAuth, requireRole('admin'), updateCreditPricing);
+router.put('/admin/booking-fee', requireAuth, requireRole('admin'), updateBookingFeeConfig);
+router.patch('/admin/payment-transactions/:id', requireAuth, requireRole('admin'), processPaymentTransaction);
 router.patch('/admin/reports/:id', requireAuth, requireRole('admin'), resolveReport);
 
 export default router;

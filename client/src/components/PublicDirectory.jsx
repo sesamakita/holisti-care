@@ -9,10 +9,23 @@ import {
   CheckCircle2,
   Loader2,
   ArrowUpRight,
-  AlertTriangle
+  AlertTriangle,
+  QrCode,
+  CreditCard
 } from 'lucide-react';
-import { apiListProviders, apiCreateBooking } from '../services/api';
-import { PROVIDER_KIND_MAP, formatRupiah, isHomecareKind, formatRegencyDisplay } from '../utils/holisticareHelpers';
+import {
+  apiListProviders,
+  apiCreateBooking,
+  apiGetBookingFeeConfig,
+  apiConfirmBookingPayment
+} from '../services/api';
+import {
+  PROVIDER_KIND_MAP,
+  formatRupiah,
+  isHomecareKind,
+  formatRegencyDisplay,
+  calculateClientBookingFee
+} from '../utils/holisticareHelpers';
 import { ALL_INDONESIA_PROVINCES } from '../services/wilayahService';
 import ProviderVisual from './ProviderVisual';
 
@@ -45,6 +58,17 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
   const [submitting, setSubmitting] = useState(false);
   const [bookingError, setBookingError] = useState(null);
   const [bookingSuccess, setBookingSuccess] = useState(null);
+  const [paymentTx, setPaymentTx] = useState(null);
+  const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const [bookingFeeConfig, setBookingFeeConfig] = useState(null);
+
+  useEffect(() => {
+    apiGetBookingFeeConfig()
+      .then((res) => {
+        if (res?.bookingFeeConfig) setBookingFeeConfig(res.bookingFeeConfig);
+      })
+      .catch(() => {});
+  }, []);
 
   const loadProviders = useCallback(async () => {
     setLoading(true);
@@ -107,6 +131,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
     setChiefComplaint('');
     setBookingError(null);
     setBookingSuccess(null);
+    setPaymentTx(null);
   };
 
   const handleSwitchBookingMode = (nextMode) => {
@@ -145,11 +170,29 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
         scheduled_time: scheduledTime
       });
       setBookingSuccess(res.booking);
+      setPaymentTx(res.payment_transaction || null);
+      if (res.booking_fee_config) setBookingFeeConfig(res.booking_fee_config);
       if (onBookingCreated) onBookingCreated(res.booking);
     } catch (err) {
       setBookingError(err.message);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleConfirmCheckoutPayment = async () => {
+    if (!bookingSuccess) return;
+    setConfirmingPayment(true);
+    setBookingError(null);
+    try {
+      const res = await apiConfirmBookingPayment(bookingSuccess.id, 'qris');
+      if (res?.booking) setBookingSuccess(res.booking);
+      if (res?.transaction) setPaymentTx(res.transaction);
+      if (onBookingCreated && res?.booking) onBookingCreated(res.booking);
+    } catch (err) {
+      setBookingError(err.message);
+    } finally {
+      setConfirmingPayment(false);
     }
   };
 
@@ -454,36 +497,120 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
             </div>
 
             {bookingSuccess ? (
-              <div className="p-6 text-center space-y-4">
-                <div className="w-12 h-12 bg-emerald-50 border border-emerald-400 text-emerald-700 flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-7 h-7" />
-                </div>
-                <div className="space-y-1.5">
-                  <h4 className="text-base font-extrabold text-slate-900">Permintaan Berhasil Dikirim</h4>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {bookingSuccess.queue_number
-                      ? `Nomor Antrean Estimasi Anda: ${bookingSuccess.queue_number}.`
-                      : 'Permintaan homecare Anda telah diteruskan ke nakes terkait.'}
-                  </p>
-                  {bookingSuccess.checkin_pin && (
-                    <div className="mt-2 p-3 bg-emerald-50 border border-emerald-300 text-xs">
-                      <span className="swiss-label text-emerald-800 block">PIN Verifikasi Kedatangan</span>
-                      <span className="text-lg font-mono font-extrabold text-slate-900 tracking-widest">
-                        {bookingSuccess.checkin_pin}
-                      </span>
-                      <p className="text-[11px] text-slate-600 mt-0.5">
-                        Berikan PIN ini kepada perawat/bidan/dokter saat tiba di rumah Anda.
-                      </p>
+              bookingSuccess.status === 'awaiting_payment' ? (
+                <div className="p-6 space-y-4">
+                  <div className="flex items-start gap-3 p-3.5 bg-violet-50 border border-violet-300">
+                    <QrCode className="w-6 h-6 text-violet-800 shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-1">
+                      <span className="swiss-label text-violet-800 block">Menunggu Pembayaran Biaya Reservasi Platform</span>
+                      <h4 className="text-base font-extrabold text-slate-900">
+                        {formatRupiah(paymentTx?.amount_idr || bookingSuccess.platform_fee_amount)}
+                      </h4>
+                      {paymentTx?.order_code && (
+                        <p className="text-[11px] font-mono text-slate-600">
+                          Kode Order: <strong>{paymentTx.order_code}</strong> • Gateway: {paymentTx.gateway_name}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {bookingError && (
+                    <div className="p-3 bg-rose-50 border border-rose-400 text-xs text-rose-800">
+                      {bookingError}
                     </div>
                   )}
+
+                  <div className="p-3.5 bg-slate-50 border border-slate-200 text-xs space-y-2">
+                    <p className="text-slate-700 leading-relaxed">
+                      {bookingFeeConfig?.payment_instructions ||
+                        'Selesaikan biaya layanan reservasi platform agar booking diteruskan ke antrean klinik.'}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      *Tarif layanan klinik sebesar{' '}
+                      <strong className="font-mono text-slate-800">
+                        {bookingSuccess.estimated_service_price > 0
+                          ? formatRupiah(bookingSuccess.estimated_service_price)
+                          : 'sesuai tindakan'}
+                      </strong>{' '}
+                      dibayar langsung ke klinik saat kunjungan.
+                    </p>
+                    {paymentTx?.gateway_qr_string && (
+                      <div className="p-2.5 bg-white border border-dashed border-slate-400 font-mono text-[11px] text-slate-700 break-all">
+                        REF QRIS: {paymentTx.gateway_qr_string}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-2">
+                    {paymentTx?.gateway_payment_url ? (
+                      <a
+                        href={paymentTx.gateway_payment_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 min-h-[44px]"
+                      >
+                        <CreditCard className="w-4 h-4" />
+                        <span>Lanjut ke Payment Gateway ({paymentTx.gateway_name})</span>
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={confirmingPayment}
+                        onClick={handleConfirmCheckoutPayment}
+                        className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
+                      >
+                        {confirmingPayment && <Loader2 className="w-4 h-4 animate-spin" />}
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Konfirmasi / Simulasi Bayar Lunas (Pra-Gateway)</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProvider(null)}
+                      className="w-full py-2.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[42px]"
+                    >
+                      Bayar Nanti di Portal Pasien
+                    </button>
+                  </div>
                 </div>
-                <button
-                  onClick={() => setSelectedProvider(null)}
-                  className="w-full py-3 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
-                >
-                  Tutup
-                </button>
-              </div>
+              ) : (
+                <div className="p-6 text-center space-y-4">
+                  <div className="w-12 h-12 bg-emerald-50 border border-emerald-400 text-emerald-700 flex items-center justify-center mx-auto">
+                    <CheckCircle2 className="w-7 h-7" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h4 className="text-base font-extrabold text-slate-900">Booking Terkonfirmasi & Diteruskan</h4>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {bookingSuccess.queue_number
+                        ? `Nomor Antrean Estimasi Anda: ${bookingSuccess.queue_number}.`
+                        : 'Permintaan homecare Anda telah diteruskan ke nakes terkait.'}
+                    </p>
+                    {Number(bookingSuccess.platform_fee_amount) > 0 && bookingSuccess.platform_fee_status === 'paid' && (
+                      <p className="text-[11px] font-mono font-bold text-emerald-800">
+                        Biaya Reservasi Platform Lunas: {formatRupiah(bookingSuccess.platform_fee_amount)}
+                      </p>
+                    )}
+                    {bookingSuccess.checkin_pin && (
+                      <div className="mt-2 p-3 bg-emerald-50 border border-emerald-300 text-xs">
+                        <span className="swiss-label text-emerald-800 block">PIN Verifikasi Kedatangan</span>
+                        <span className="text-lg font-mono font-extrabold text-slate-900 tracking-widest">
+                          {bookingSuccess.checkin_pin}
+                        </span>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Berikan PIN ini kepada perawat/bidan/dokter saat tiba di rumah Anda.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    onClick={() => setSelectedProvider(null)}
+                    className="w-full py-3 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px]"
+                  >
+                    Tutup
+                  </button>
+                </div>
+              )
             ) : (
               <form onSubmit={handleSubmitBooking} className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
                 {/* Ringkasan Profil Lengkap & Lokasi (dipindah dari card agar direktori lega) */}
@@ -834,6 +961,40 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                     className="w-full px-3 py-2.5 text-sm border border-slate-300 focus:outline-none focus:border-emerald-700"
                   />
                 </div>
+
+                {(() => {
+                  const activeSvc = (selectedProvider.services || []).find((s) => s.id === selectedServiceId);
+                  const previewFee = calculateClientBookingFee({
+                    servicePrice: Number(activeSvc?.price) || 0,
+                    homecareFee: Number(selectedProvider.homecare_fee) || 0,
+                    bookingType: bookingMode,
+                    config: bookingFeeConfig
+                  });
+                  if (previewFee.waived) return null;
+                  return (
+                    <div className="p-3.5 bg-amber-50/70 border border-amber-300 text-xs space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold uppercase tracking-wider text-slate-700">
+                          Estimasi Tarif di Klinik (Dibayar ke Klinik)
+                        </span>
+                        <span className="font-mono font-bold text-slate-900 swiss-tabular">
+                          {previewFee.clinicPayable > 0 ? formatRupiah(previewFee.clinicPayable) : 'Sesuai Tindakan'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between pt-1.5 border-t border-amber-200/80">
+                        <span className="font-bold uppercase tracking-wider text-amber-900">
+                          Biaya Reservasi Platform ({previewFee.feeRate > 0 ? `${previewFee.feeRate}%` : 'Flat'})
+                        </span>
+                        <span className="font-mono font-extrabold text-emerald-800 swiss-tabular">
+                          {formatRupiah(previewFee.feeAmount)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-amber-900/90 leading-relaxed pt-1">
+                        Biaya reservasi platform dibayar di aplikasi agar booking diteruskan ke antrean klinik (dikembalikan jika ditolak klinik). Tarif tindakan dibayar penuh langsung di klinik.
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 <div className="p-3 bg-slate-50 border border-slate-200 text-[11px] text-slate-600 leading-relaxed">
                   <strong className="uppercase tracking-wider text-slate-800 block mb-0.5">

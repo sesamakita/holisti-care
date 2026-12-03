@@ -193,6 +193,17 @@ export async function apiReviewBooking(id, payload) {
   });
 }
 
+export async function apiGetBookingPayment(id) {
+  return requestJson(`${BOOKINGS_BASE}/${id}/payment`);
+}
+
+export async function apiConfirmBookingPayment(id, payment_channel = 'qris') {
+  return requestJson(`${BOOKINGS_BASE}/${id}/confirm-payment`, {
+    method: 'POST',
+    body: JSON.stringify({ payment_channel })
+  });
+}
+
 export async function apiGetNotifications() {
   return requestJson(NOTIF_BASE);
 }
@@ -316,6 +327,10 @@ export async function apiGetCreditPricing() {
   return requestJson(`${PLATFORM_BASE}/pricing`);
 }
 
+export async function apiGetBookingFeeConfig() {
+  return requestJson(`${PLATFORM_BASE}/booking-fee-config`);
+}
+
 export async function apiCreateReport(payload) {
   return requestJson(`${PLATFORM_BASE}/reports`, {
     method: 'POST',
@@ -355,6 +370,20 @@ export async function apiAdminProcessCreditOrder(id, payload) {
 export async function apiAdminUpdateCreditPricing(payload) {
   return requestJson(`${PLATFORM_BASE}/admin/pricing`, {
     method: 'PUT',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminUpdateBookingFeeConfig(payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/booking-fee`, {
+    method: 'PUT',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminProcessPaymentTransaction(id, payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/payment-transactions/${id}`, {
+    method: 'PATCH',
     body: JSON.stringify(payload)
   });
 }

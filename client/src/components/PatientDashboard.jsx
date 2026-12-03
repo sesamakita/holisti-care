@@ -17,10 +17,14 @@ import {
   AlertTriangle,
   CalendarClock,
   X,
-  Flag
+  Flag,
+  QrCode,
+  CreditCard
 } from 'lucide-react';
 import {
   apiGetMyBookings,
+  apiGetBookingPayment,
+  apiConfirmBookingPayment,
   apiCancelBooking,
   apiRescheduleBooking,
   apiReviewBooking,
@@ -54,6 +58,9 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
 
   const [printingInvoiceBooking, setPrintingInvoiceBooking] = useState(null);
   const [printingSummaryBooking, setPrintingSummaryBooking] = useState(null);
+  const [paymentModal, setPaymentModal] = useState(null);
+  const [paymentLoading, setPaymentLoading] = useState(false);
+  const [confirmingPayment, setConfirmingPayment] = useState(false);
 
   // Profil & Data Kesehatan Pasien
   const [profileForm, setProfileForm] = useState({
@@ -133,6 +140,40 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
       alert(err.message);
     } finally {
       setSubmittingModal(false);
+    }
+  };
+
+  const openBookingPaymentModal = async (booking) => {
+    setPaymentLoading(true);
+    setPaymentModal({ booking, transaction: booking.payment_transaction || null, config: null });
+    try {
+      const res = await apiGetBookingPayment(booking.id);
+      setPaymentModal({
+        booking: res.booking || booking,
+        transaction: res.payment_transaction || null,
+        config: res.booking_fee_config || null
+      });
+    } catch (err) {
+      alert(err.message);
+      setPaymentModal(null);
+    } finally {
+      setPaymentLoading(false);
+    }
+  };
+
+  const handleConfirmModalPayment = async () => {
+    if (!paymentModal?.booking) return;
+    setConfirmingPayment(true);
+    try {
+      await apiConfirmBookingPayment(paymentModal.booking.id, 'qris');
+      setPaymentModal(null);
+      showToast('Biaya reservasi lunas! Booking Anda diteruskan ke klinik.');
+      loadBookings();
+      if (onRefreshNotifications) onRefreshNotifications();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setConfirmingPayment(false);
     }
   };
 
@@ -330,32 +371,42 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2">
+                        {b.status === 'awaiting_payment' && (
+                          <button
+                            type="button"
+                            onClick={() => openBookingPaymentModal(b)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white bg-emerald-700 hover:bg-emerald-800 cursor-pointer min-h-[40px]"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                            <span>Bayar Fee ({formatRupiah(b.platform_fee_amount)})</span>
+                          </button>
+                        )}
                         {['pending', 'accepted'].includes(b.status) && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setRescheduleTarget(b);
-                                setRescheduleDate(b.scheduled_date);
-                                setRescheduleTime(b.scheduled_time || '09:00');
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-800 bg-white hover:bg-slate-900 hover:text-white border border-slate-300 cursor-pointer min-h-[40px]"
-                            >
-                              <CalendarClock className="w-3.5 h-3.5" />
-                              <span>Jadwal Ulang</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setCancelTarget(b);
-                                setCancelReason('');
-                              }}
-                              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold uppercase tracking-wider text-rose-700 bg-rose-50 hover:bg-rose-700 hover:text-white border border-rose-300 cursor-pointer min-h-[40px]"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                              <span>Batalkan</span>
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRescheduleTarget(b);
+                              setRescheduleDate(b.scheduled_date);
+                              setRescheduleTime(b.scheduled_time || '09:00');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-800 bg-white hover:bg-slate-900 hover:text-white border border-slate-300 cursor-pointer min-h-[40px]"
+                          >
+                            <CalendarClock className="w-3.5 h-3.5" />
+                            <span>Jadwal Ulang</span>
+                          </button>
+                        )}
+                        {['awaiting_payment', 'pending', 'accepted'].includes(b.status) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCancelTarget(b);
+                              setCancelReason('');
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-bold uppercase tracking-wider text-rose-700 bg-rose-50 hover:bg-rose-700 hover:text-white border border-rose-300 cursor-pointer min-h-[40px]"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            <span>Batalkan</span>
+                          </button>
                         )}
                       </div>
                     </div>
@@ -378,6 +429,31 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                         </span>
                       </div>
                     </div>
+
+                    {Number(b.platform_fee_amount) > 0 && b.platform_fee_status && b.platform_fee_status !== 'waived' && (
+                      <div
+                        className={`px-3 py-2 border text-xs flex flex-wrap items-center justify-between gap-2 ${
+                          b.platform_fee_status === 'paid'
+                            ? 'bg-emerald-50/70 border-emerald-200 text-emerald-900'
+                            : b.platform_fee_status === 'refunded'
+                              ? 'bg-sky-50 border-sky-200 text-sky-900'
+                              : 'bg-violet-50 border-violet-300 text-violet-900'
+                        }`}
+                      >
+                        <span>
+                          <strong>Biaya Reservasi Platform ({b.platform_fee_rate || 5}%):</strong>{' '}
+                          <span className="font-mono font-bold">{formatRupiah(b.platform_fee_amount)}</span>
+                          {b.payment_transaction?.order_code ? ` • ${b.payment_transaction.order_code}` : ''}
+                        </span>
+                        <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 border bg-white">
+                          {b.platform_fee_status === 'paid'
+                            ? 'Lunas'
+                            : b.platform_fee_status === 'refunded'
+                              ? 'Dikembalikan (Refund)'
+                              : 'Menunggu Pembayaran'}
+                        </span>
+                      </div>
+                    )}
 
                     {b.providers?.phone && (
                       <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 text-xs">
@@ -1060,6 +1136,85 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                 {submittingReport ? 'Mengirim...' : 'Kirim Pengaduan'}
               </button>
             </form>
+          </div>
+        </div>
+      )}
+
+      {paymentModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/75 p-4">
+          <div className="bg-white w-full max-w-md border border-slate-900 shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-300 bg-slate-50">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                Pembayaran Biaya Reservasi Platform
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPaymentModal(null)}
+                className="w-8 h-8 flex items-center justify-center border border-slate-300 bg-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {paymentLoading ? (
+                <div className="py-10 flex flex-col items-center gap-2 text-slate-500">
+                  <Loader2 className="w-6 h-6 animate-spin text-emerald-700" />
+                  <span className="text-xs font-bold uppercase tracking-wider">Menyiapkan Checkout...</span>
+                </div>
+              ) : (
+                <>
+                  <div className="p-3.5 bg-violet-50 border border-violet-300 space-y-1">
+                    <span className="swiss-label text-violet-800 block">
+                      {paymentModal.booking?.providers?.name || 'Klinik / Nakes'}
+                    </span>
+                    <div className="text-lg font-extrabold font-mono text-slate-900">
+                      {formatRupiah(paymentModal.transaction?.amount_idr || paymentModal.booking?.platform_fee_amount)}
+                    </div>
+                    {paymentModal.transaction?.order_code && (
+                      <p className="text-[11px] font-mono text-slate-600">
+                        Kode: <strong>{paymentModal.transaction.order_code}</strong> • Gateway:{' '}
+                        {paymentModal.transaction.gateway_name}
+                      </p>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {paymentModal.config?.payment_instructions ||
+                      'Selesaikan pembayaran biaya layanan platform agar antrean Anda langsung aktif di klinik.'}
+                  </p>
+
+                  {paymentModal.transaction?.gateway_qr_string && (
+                    <div className="p-2.5 bg-slate-50 border border-dashed border-slate-400 font-mono text-[11px] text-slate-700 break-all">
+                      REF QRIS: {paymentModal.transaction.gateway_qr_string}
+                    </div>
+                  )}
+
+                  {paymentModal.transaction?.gateway_payment_url ? (
+                    <a
+                      href={paymentModal.transaction.gateway_payment_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      <span>Bayar di {paymentModal.transaction.gateway_name}</span>
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={confirmingPayment}
+                      onClick={handleConfirmModalPayment}
+                      className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      {confirmingPayment && <Loader2 className="w-4 h-4 animate-spin" />}
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Konfirmasi / Simulasi Bayar Lunas (Pra-Gateway)</span>
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}

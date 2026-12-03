@@ -1418,6 +1418,11 @@ export default function ProviderDashboard({
                               {b.queue_number}
                             </span>
                           )}
+                          {b.platform_fee_status === 'paid' && (
+                            <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-300">
+                              Reservasi Terbayar
+                            </span>
+                          )}
                           {isCalled && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-700 text-white">
                               <Volume2 className="w-3 h-3" />

@@ -4,6 +4,7 @@ import {
   generateNextQueueNumber
 } from '../utils/clinicHelpers.js';
 import { createNotification } from '../services/notificationService.js';
+import { refundBookingFeeTransaction } from '../services/paymentGatewayService.js';
 
 /**
  * Helper memastikan provider milik user sudah ada (auto-create jika belum)
@@ -267,7 +268,11 @@ export async function getProviderBookings(req, res) {
       .order('created_at', { ascending: false });
 
     if (date) query = query.eq('scheduled_date', date);
-    if (status && status !== 'all') query = query.eq('status', status);
+    if (status && status !== 'all') {
+      query = query.eq('status', status);
+    } else {
+      query = query.neq('status', 'awaiting_payment');
+    }
 
     const { data, error } = await query;
     if (error) throw error;
@@ -389,6 +394,13 @@ export async function updateBookingStatus(req, res) {
       return res.status(404).json({ success: false, message: 'Data booking tidak ditemukan.' });
     }
 
+    if (existing.status === 'awaiting_payment') {
+      return res.status(400).json({
+        success: false,
+        message: 'Pasien belum menyelesaikan pembayaran biaya layanan platform untuk booking ini.'
+      });
+    }
+
     const isCounterReschedule = Boolean(scheduled_date && scheduled_time);
     if (isCounterReschedule && !['pending', 'accepted'].includes(existing.status)) {
       return res.status(400).json({
@@ -461,6 +473,13 @@ export async function updateBookingStatus(req, res) {
         });
       }
       throw error;
+    }
+
+    if (status === 'cancelled' && existing.platform_fee_status === 'paid') {
+      await refundBookingFeeTransaction(req.db, {
+        bookingId: id,
+        reason: rejection_reason?.trim() || `Dibatalkan oleh ${provider.name}`
+      });
     }
 
     if (existing.patient_user_id && (status || isCounterReschedule)) {

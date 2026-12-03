@@ -144,7 +144,7 @@ CREATE TABLE IF NOT EXISTS public.bookings (
     scheduled_date DATE NOT NULL DEFAULT CURRENT_DATE,
     scheduled_time TEXT DEFAULT '09:00',
     status TEXT NOT NULL DEFAULT 'pending' CHECK (
-        status IN ('pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled', 'no_show')
+        status IN ('awaiting_payment', 'pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled', 'no_show')
     ),
     notes TEXT,
     consultation_session_id TEXT,
@@ -156,6 +156,13 @@ CREATE TABLE IF NOT EXISTS public.bookings (
     rejection_reason TEXT,
     checkin_pin TEXT,
     homecare_fee INTEGER DEFAULT 0,
+    estimated_service_price INTEGER DEFAULT 0,
+    platform_fee_rate NUMERIC(5,2) DEFAULT 0,
+    platform_fee_amount INTEGER DEFAULT 0,
+    platform_fee_status TEXT DEFAULT 'waived' CHECK (
+        platform_fee_status IN ('waived', 'unpaid', 'paid', 'refunded')
+    ),
+    platform_fee_paid_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
@@ -168,6 +175,11 @@ ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS location_landmark TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS checkin_pin TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS homecare_fee INTEGER DEFAULT 0;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS estimated_service_price INTEGER DEFAULT 0;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS platform_fee_rate NUMERIC(5,2) DEFAULT 0;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS platform_fee_amount INTEGER DEFAULT 0;
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS platform_fee_status TEXT DEFAULT 'waived';
+ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS platform_fee_paid_at TIMESTAMP WITH TIME ZONE;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS allergies_info TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS patient_rating INTEGER CHECK (patient_rating BETWEEN 1 AND 5);
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS patient_review TEXT;
@@ -176,7 +188,11 @@ ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS provider_reply TEXT;
 ALTER TABLE public.bookings ADD COLUMN IF NOT EXISTS provider_replied_at TIMESTAMP WITH TIME ZONE;
 ALTER TABLE public.bookings DROP CONSTRAINT IF EXISTS bookings_status_check;
 ALTER TABLE public.bookings ADD CONSTRAINT bookings_status_check CHECK (
-  status IN ('pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled', 'no_show')
+  status IN ('awaiting_payment', 'pending', 'accepted', 'on_the_way', 'in_progress', 'completed', 'cancelled', 'no_show')
+);
+ALTER TABLE public.bookings DROP CONSTRAINT IF EXISTS bookings_platform_fee_status_check;
+ALTER TABLE public.bookings ADD CONSTRAINT bookings_platform_fee_status_check CHECK (
+  platform_fee_status IN ('waived', 'unpaid', 'paid', 'refunded')
 );
 
 -- 6. Tabel Rekam Medis Sesi Konsultasi (Clinical Co-Pilot & SOAP)
@@ -273,6 +289,23 @@ VALUES (
 )
 ON CONFLICT (key) DO NOTHING;
 
+INSERT INTO public.platform_settings (key, value)
+VALUES (
+  'booking_fee_config',
+  '{
+    "enabled": true,
+    "fee_percent": 5,
+    "min_fee_idr": 2500,
+    "max_fee_idr": 25000,
+    "flat_fallback_idr": 5000,
+    "charge_homecare_transport": true,
+    "payment_gateway_provider": "manual_ready",
+    "payment_expiry_minutes": 60,
+    "payment_instructions": "Selesaikan biaya layanan reservasi platform melalui QRIS / Virtual Account agar jadwal Anda langsung diteruskan ke antrean klinik."
+  }'::jsonb
+)
+ON CONFLICT (key) DO NOTHING;
+
 -- 8C. Order Top-Up Kredit AI & Buku Besar Kredit
 CREATE TABLE IF NOT EXISTS public.ai_credit_orders (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -314,6 +347,34 @@ CREATE TABLE IF NOT EXISTS public.platform_reports (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
 );
+
+-- 8E. Tabel Transaksi Pembayaran Platform (Siap Payment Gateway: Midtrans / Xendit / QRIS)
+CREATE TABLE IF NOT EXISTS public.platform_payment_transactions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_code TEXT UNIQUE NOT NULL,
+    booking_id UUID NOT NULL REFERENCES public.bookings(id) ON DELETE CASCADE,
+    provider_id UUID REFERENCES public.providers(id) ON DELETE SET NULL,
+    patient_user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+    amount_idr INTEGER NOT NULL CHECK (amount_idr >= 0),
+    fee_breakdown JSONB DEFAULT '{}'::jsonb,
+    gateway_name TEXT NOT NULL DEFAULT 'manual_ready' CHECK (gateway_name IN ('manual_ready', 'midtrans', 'xendit')),
+    payment_channel TEXT DEFAULT 'qris',
+    gateway_transaction_id TEXT,
+    gateway_payment_url TEXT,
+    gateway_qr_string TEXT,
+    gateway_raw_payload JSONB DEFAULT '{}'::jsonb,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'expired', 'failed', 'refunded')),
+    expires_at TIMESTAMP WITH TIME ZONE,
+    paid_at TIMESTAMP WITH TIME ZONE,
+    refunded_at TIMESTAMP WITH TIME ZONE,
+    refund_reason TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_tx_booking ON public.platform_payment_transactions (booking_id);
+CREATE INDEX IF NOT EXISTS idx_payment_tx_patient ON public.platform_payment_transactions (patient_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_payment_tx_status ON public.platform_payment_transactions (status, created_at DESC);
 
 -- 9. Indeks Pencarian
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON public.notifications (user_id, is_read, created_at DESC);
@@ -436,11 +497,13 @@ CREATE POLICY "Provider owners can manage their patients" ON public.patients
     )
   );
 
--- Bookings: Pasien melihat booking miliknya, Provider melihat booking yang ditujukan padanya
+-- Bookings: Pasien melihat booking miliknya, Provider melihat booking yang ditujukan padanya, Admin memantau transaksi
 DROP POLICY IF EXISTS "Users and providers can view relevant bookings" ON public.bookings;
 CREATE POLICY "Users and providers can view relevant bookings" ON public.bookings
   FOR SELECT USING (
-    patient_user_id = auth.uid() OR EXISTS (
+    patient_user_id = auth.uid()
+    OR public.is_platform_admin()
+    OR EXISTS (
       SELECT 1 FROM public.providers p WHERE p.id = bookings.provider_id AND p.owner_id = auth.uid()
     )
   );
@@ -456,7 +519,9 @@ CREATE POLICY "Authenticated users can create bookings" ON public.bookings
 DROP POLICY IF EXISTS "Providers and patients can update bookings" ON public.bookings;
 CREATE POLICY "Providers and patients can update bookings" ON public.bookings
   FOR UPDATE USING (
-    patient_user_id = auth.uid() OR EXISTS (
+    patient_user_id = auth.uid()
+    OR public.is_platform_admin()
+    OR EXISTS (
       SELECT 1 FROM public.providers p WHERE p.id = bookings.provider_id AND p.owner_id = auth.uid()
     )
   );
@@ -585,3 +650,32 @@ CREATE POLICY "Users can create reports" ON public.platform_reports
 DROP POLICY IF EXISTS "Admins can update reports" ON public.platform_reports;
 CREATE POLICY "Admins can update reports" ON public.platform_reports
   FOR UPDATE USING (public.is_platform_admin());
+
+-- Platform Payment Transactions: pasien kelola miliknya, provider lihat terkait booking, admin kelola semua
+ALTER TABLE public.platform_payment_transactions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Participants and admins view payment transactions" ON public.platform_payment_transactions;
+CREATE POLICY "Participants and admins view payment transactions" ON public.platform_payment_transactions
+  FOR SELECT USING (
+    patient_user_id = auth.uid()
+    OR public.is_platform_admin()
+    OR EXISTS (
+      SELECT 1 FROM public.providers p WHERE p.id = platform_payment_transactions.provider_id AND p.owner_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Patients create own payment transactions" ON public.platform_payment_transactions;
+CREATE POLICY "Patients create own payment transactions" ON public.platform_payment_transactions
+  FOR INSERT WITH CHECK (
+    patient_user_id = auth.uid() OR public.is_platform_admin()
+  );
+
+DROP POLICY IF EXISTS "Participants and admins update payment transactions" ON public.platform_payment_transactions;
+CREATE POLICY "Participants and admins update payment transactions" ON public.platform_payment_transactions
+  FOR UPDATE USING (
+    patient_user_id = auth.uid()
+    OR public.is_platform_admin()
+    OR EXISTS (
+      SELECT 1 FROM public.providers p WHERE p.id = platform_payment_transactions.provider_id AND p.owner_id = auth.uid()
+    )
+  );

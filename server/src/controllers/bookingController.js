@@ -1,5 +1,12 @@
 import { getJakartaDateString, generateNextQueueNumber } from '../utils/clinicHelpers.js';
 import { createNotification } from '../services/notificationService.js';
+import {
+  loadBookingFeeConfig,
+  calculatePlatformBookingFee,
+  generatePaymentOrderCode,
+  createGatewayCharge,
+  settleBookingFeeTransaction
+} from '../services/paymentGatewayService.js';
 
 function buildPatientSummaryFromSession(session) {
   if (!session) return null;
@@ -82,13 +89,14 @@ export async function createBooking(req, res) {
     const supportsHomecare = isDedicatedHomecare || Boolean(provider.schedule_info?.accepts_homecare);
     const resolvedType = booking_type || (isDedicatedHomecare ? 'homecare_visit' : 'clinic_appointment');
 
+    let selectedSvc = null;
     if (service_id) {
       const { data: providerServices } = await req.db
         .from('services')
-        .select('id, service_mode')
+        .select('id, title, price, service_mode')
         .eq('provider_id', provider_id);
 
-      const selectedSvc = (providerServices || []).find((s) => s.id === service_id);
+      selectedSvc = (providerServices || []).find((s) => s.id === service_id) || null;
       if (!selectedSvc) {
         return res.status(400).json({
           success: false,
@@ -184,6 +192,16 @@ export async function createBooking(req, res) {
       .eq('user_id', req.user.id)
       .maybeSingle();
 
+    const homecareFeeAmount = resolvedType === 'homecare_visit' ? (Number(provider.homecare_fee) || 0) : 0;
+    const feeConfig = await loadBookingFeeConfig(req.db);
+    const feeCalc = calculatePlatformBookingFee({
+      servicePrice: Number(selectedSvc?.price) || 0,
+      homecareFee: homecareFeeAmount,
+      bookingType: resolvedType,
+      config: feeConfig
+    });
+    const requiresUpfrontPayment = !feeCalc.waived && feeCalc.fee_amount > 0;
+
     const { data, error } = await req.db
       .from('bookings')
       .insert({
@@ -203,27 +221,86 @@ export async function createBooking(req, res) {
         is_emergency_cleared: Boolean(is_emergency_cleared),
         consent_accepted: Boolean(consent_accepted),
         checkin_pin: checkinPin,
-        homecare_fee: resolvedType === 'homecare_visit' ? (Number(provider.homecare_fee) || 0) : 0,
+        homecare_fee: homecareFeeAmount,
+        estimated_service_price: feeCalc.basis_amount,
+        platform_fee_rate: feeCalc.fee_rate,
+        platform_fee_amount: feeCalc.fee_amount,
+        platform_fee_status: requiresUpfrontPayment ? 'unpaid' : 'waived',
         chief_complaint: chief_complaint.trim(),
         scheduled_date: targetDate,
         scheduled_time: scheduled_time || '09:00',
-        status: 'pending'
+        status: requiresUpfrontPayment ? 'awaiting_payment' : 'pending'
       })
       .select('*, providers(id, name, provider_kind, city, district, address, phone), services(id, title, price, service_mode)')
       .single();
 
-    if (error) throw error;
+    if (error) {
+      if (error.message && (error.message.includes('platform_fee') || error.message.includes('bookings_status_check'))) {
+        return res.status(400).json({
+          success: false,
+          message: 'Skema biaya platform & status awaiting_payment belum aktif di Supabase. Jalankan migrasi SQL server/schema.sql terbaru.'
+        });
+      }
+      throw error;
+    }
 
-    await createNotification(req.db, {
-      userId: provider.owner_id,
-      type: 'booking_new',
-      title: resolvedType === 'homecare_visit' ? 'Permintaan Homecare Baru' : 'Booking Antrean Baru',
-      message: `${data.patient_name} mengajukan ${resolvedType === 'homecare_visit' ? 'kunjungan ke rumah' : 'jadwal klinik'} pada ${data.scheduled_date} pukul ${data.scheduled_time} WIB.`,
-      targetTab: 'provider',
-      bookingId: data.id
+    let paymentTransaction = null;
+    if (requiresUpfrontPayment) {
+      const orderCode = generatePaymentOrderCode();
+      const gatewayCharge = await createGatewayCharge({
+        orderCode,
+        amountIdr: feeCalc.fee_amount,
+        customer: {
+          name: data.patient_name,
+          phone: data.patient_phone,
+          email: req.user?.email
+        },
+        itemName: `Biaya Reservasi ${selectedSvc?.title || provider.name}`.trim(),
+        config: feeConfig
+      });
+
+      const { data: txData, error: txErr } = await req.db
+        .from('platform_payment_transactions')
+        .insert({
+          order_code: orderCode,
+          booking_id: data.id,
+          provider_id,
+          patient_user_id: req.user.id,
+          amount_idr: feeCalc.fee_amount,
+          fee_breakdown: feeCalc,
+          ...gatewayCharge,
+          status: 'pending'
+        })
+        .select()
+        .single();
+
+      if (txErr) {
+        if (txErr.message && txErr.message.includes('platform_payment_transactions')) {
+          return res.status(400).json({
+            success: false,
+            message: 'Tabel platform_payment_transactions belum ada di Supabase. Jalankan migrasi SQL server/schema.sql terbaru.'
+          });
+        }
+        throw txErr;
+      }
+      paymentTransaction = txData;
+    } else {
+      await createNotification(req.db, {
+        userId: provider.owner_id,
+        type: 'booking_new',
+        title: resolvedType === 'homecare_visit' ? 'Permintaan Homecare Baru' : 'Booking Antrean Baru',
+        message: `${data.patient_name} mengajukan ${resolvedType === 'homecare_visit' ? 'kunjungan ke rumah' : 'jadwal klinik'} pada ${data.scheduled_date} pukul ${data.scheduled_time} WIB.`,
+        targetTab: 'provider',
+        bookingId: data.id
+      });
+    }
+
+    return res.json({
+      success: true,
+      booking: data,
+      payment_transaction: paymentTransaction,
+      booking_fee_config: feeConfig
     });
-
-    return res.json({ success: true, booking: data });
   } catch (err) {
     console.error('createBooking error:', err);
     return res.status(500).json({ success: false, message: err.message });
@@ -260,16 +337,161 @@ export async function getMyBookings(req, res) {
       }
     }
 
+    const bookingIds = rows.map((r) => r.id).filter(Boolean);
+    const paymentTxMap = new Map();
+    if (bookingIds.length > 0) {
+      try {
+        const { data: txRows } = await req.db
+          .from('platform_payment_transactions')
+          .select('*')
+          .in('booking_id', bookingIds)
+          .order('created_at', { ascending: false });
+
+        (txRows || []).forEach((tx) => {
+          if (!paymentTxMap.has(tx.booking_id)) {
+            paymentTxMap.set(tx.booking_id, tx);
+          }
+        });
+      } catch (txErr) {
+        console.warn('getMyBookings payment tx skip:', txErr.message);
+      }
+    }
+
     const enriched = rows.map((row) => ({
       ...row,
       patient_summary: row.consultation_session_id
         ? sessionSummaryMap.get(row.consultation_session_id) || null
-        : null
+        : null,
+      payment_transaction: paymentTxMap.get(row.id) || null
     }));
 
     return res.json({ success: true, bookings: enriched });
   } catch (err) {
     console.error('getMyBookings error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function getBookingPayment(req, res) {
+  try {
+    const { id } = req.params;
+    const { data: booking, error } = await req.db
+      .from('bookings')
+      .select('*, providers(id, name), services(id, title, price)')
+      .eq('id', id)
+      .eq('patient_user_id', req.user.id)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking tidak ditemukan.' });
+    }
+
+    const feeConfig = await loadBookingFeeConfig(req.db);
+    let { data: tx } = await req.db
+      .from('platform_payment_transactions')
+      .select('*')
+      .eq('booking_id', booking.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!tx && booking.platform_fee_amount > 0 && booking.status === 'awaiting_payment') {
+      const orderCode = generatePaymentOrderCode();
+      const gatewayCharge = await createGatewayCharge({
+        orderCode,
+        amountIdr: booking.platform_fee_amount,
+        customer: {
+          name: booking.patient_name,
+          phone: booking.patient_phone,
+          email: req.user?.email
+        },
+        itemName: `Biaya Reservasi ${booking.services?.title || booking.providers?.name || 'Klinik'}`.trim(),
+        config: feeConfig
+      });
+      const { data: createdTx, error: createErr } = await req.db
+        .from('platform_payment_transactions')
+        .insert({
+          order_code: orderCode,
+          booking_id: booking.id,
+          provider_id: booking.provider_id,
+          patient_user_id: req.user.id,
+          amount_idr: booking.platform_fee_amount,
+          fee_breakdown: {
+            basis_amount: booking.estimated_service_price || 0,
+            fee_rate: booking.platform_fee_rate || 0,
+            fee_amount: booking.platform_fee_amount
+          },
+          ...gatewayCharge,
+          status: 'pending'
+        })
+        .select()
+        .single();
+      if (createErr) throw createErr;
+      tx = createdTx;
+    }
+
+    return res.json({
+      success: true,
+      booking,
+      payment_transaction: tx || null,
+      booking_fee_config: feeConfig
+    });
+  } catch (err) {
+    console.error('getBookingPayment error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function confirmBookingPayment(req, res) {
+  try {
+    const { id } = req.params;
+    const { payment_channel = 'qris' } = req.body || {};
+
+    const { data: booking } = await req.db
+      .from('bookings')
+      .select('id, status, patient_user_id')
+      .eq('id', id)
+      .eq('patient_user_id', req.user.id)
+      .maybeSingle();
+
+    if (!booking) {
+      return res.status(404).json({ success: false, message: 'Booking tidak ditemukan.' });
+    }
+
+    const { data: tx } = await req.db
+      .from('platform_payment_transactions')
+      .select('*')
+      .eq('booking_id', booking.id)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (!tx) {
+      return res.status(404).json({ success: false, message: 'Transaksi pembayaran belum dibuat.' });
+    }
+
+    if (tx.gateway_name !== 'manual_ready') {
+      return res.status(400).json({
+        success: false,
+        redirect_url: tx.gateway_payment_url,
+        message: 'Pembayaran harus diselesaikan melalui halaman Payment Gateway resmi (menunggu webhook konfirmasi).'
+      });
+    }
+
+    const result = await settleBookingFeeTransaction(req.db, {
+      orderCode: tx.order_code,
+      paymentChannel: payment_channel,
+      rawPayload: {
+        mode: 'manual_ready_checkout_confirm',
+        confirmed_by_patient: req.user.id,
+        confirmed_at: new Date().toISOString()
+      }
+    });
+
+    return res.json({ success: true, ...result });
+  } catch (err) {
+    console.error('confirmBookingPayment error:', err);
     return res.status(500).json({ success: false, message: err.message });
   }
 }
@@ -289,7 +511,7 @@ export async function cancelMyBooking(req, res) {
     if (!existing) {
       return res.status(404).json({ success: false, message: 'Booking tidak ditemukan.' });
     }
-    if (!['pending', 'accepted'].includes(existing.status)) {
+    if (!['awaiting_payment', 'pending', 'accepted'].includes(existing.status)) {
       return res.status(400).json({
         success: false,
         message:
@@ -322,20 +544,32 @@ export async function cancelMyBooking(req, res) {
       })
       .eq('id', id)
       .eq('patient_user_id', req.user.id)
-      .in('status', ['pending', 'accepted'])
+      .in('status', ['awaiting_payment', 'pending', 'accepted'])
       .select()
       .single();
 
     if (error) throw error;
 
-    await createNotification(req.db, {
-      userId: existing.providers?.owner_id,
-      type: 'booking_cancelled',
-      title: 'Pasien Membatalkan Booking',
-      message: `${existing.patient_name} membatalkan jadwal ${existing.scheduled_date}. Alasan: ${reasonText}.`,
-      targetTab: 'provider',
-      bookingId: id
-    });
+    if (existing.status === 'awaiting_payment') {
+      try {
+        await req.db
+          .from('platform_payment_transactions')
+          .update({ status: 'failed', updated_at: new Date().toISOString() })
+          .eq('booking_id', id)
+          .eq('status', 'pending');
+      } catch {
+        // non-blocking
+      }
+    } else {
+      await createNotification(req.db, {
+        userId: existing.providers?.owner_id,
+        type: 'booking_cancelled',
+        title: 'Pasien Membatalkan Booking',
+        message: `${existing.patient_name} membatalkan jadwal ${existing.scheduled_date}. Alasan: ${reasonText}.`,
+        targetTab: 'provider',
+        bookingId: id
+      });
+    }
 
     return res.json({ success: true, booking: data });
   } catch (err) {

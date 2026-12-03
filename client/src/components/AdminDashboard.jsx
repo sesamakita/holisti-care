@@ -12,7 +12,8 @@ import {
   Trash2,
   Search,
   Eye,
-  X
+  X,
+  Percent
 } from 'lucide-react';
 import {
   apiGetAdminOverview,
@@ -20,9 +21,15 @@ import {
   apiAdminToggleSuspend,
   apiAdminProcessCreditOrder,
   apiAdminUpdateCreditPricing,
+  apiAdminUpdateBookingFeeConfig,
+  apiAdminProcessPaymentTransaction,
   apiAdminResolveReport
 } from '../services/api';
-import { formatRupiah, PROVIDER_KIND_MAP } from '../utils/holisticareHelpers';
+import {
+  formatRupiah,
+  PROVIDER_KIND_MAP,
+  calculateClientBookingFee
+} from '../utils/holisticareHelpers';
 
 export default function AdminDashboard() {
   const [subTab, setSubTab] = useState('providers');
@@ -33,6 +40,9 @@ export default function AdminDashboard() {
   const [reports, setReports] = useState([]);
   const [pricingForm, setPricingForm] = useState(null);
   const [savingPricing, setSavingPricing] = useState(false);
+  const [bookingFeeForm, setBookingFeeForm] = useState(null);
+  const [savingBookingFee, setSavingBookingFee] = useState(false);
+  const [paymentTransactions, setPaymentTransactions] = useState([]);
 
   const [providerSearch, setProviderSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('all');
@@ -54,6 +64,8 @@ export default function AdminDashboard() {
       setCreditOrders(res.creditOrders || []);
       setReports(res.reports || []);
       setPricingForm(res.pricing || null);
+      setBookingFeeForm(res.bookingFeeConfig || null);
+      setPaymentTransactions(res.paymentTransactions || []);
     } catch (err) {
       alert(err.message);
     } finally {
@@ -135,6 +147,38 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleSaveBookingFee = async (e) => {
+    e.preventDefault();
+    if (!bookingFeeForm) return;
+    setSavingBookingFee(true);
+    try {
+      const res = await apiAdminUpdateBookingFeeConfig(bookingFeeForm);
+      setBookingFeeForm(res.bookingFeeConfig);
+      showToast('Pengaturan biaya layanan booking berhasil disimpan.');
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSavingBookingFee(false);
+    }
+  };
+
+  const handleProcessPaymentTx = async (tx, action) => {
+    let reason = '';
+    if (action === 'mark_refunded') {
+      reason = window.prompt(`Alasan refund transaksi ${tx.order_code}:`, 'Dibatalkan penyedia') || '';
+    }
+    try {
+      await apiAdminProcessPaymentTransaction(tx.id, {
+        action,
+        reason: reason.trim() || undefined
+      });
+      showToast(`Transaksi ${tx.order_code} diperbarui.`);
+      loadOverview();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   const handleUpdateReport = async (report, nextStatus) => {
     const resolution = resolutionDrafts[report.id] ?? report.admin_resolution ?? '';
     try {
@@ -212,11 +256,13 @@ export default function AdminDashboard() {
             <span className="text-[11px] text-slate-500">menunggu ACC</span>
           </div>
           <div className="bg-white p-4">
-            <span className="swiss-label block">Omzet Kredit AI</span>
+            <span className="swiss-label block">Omzet Kredit & Fee</span>
             <span className="text-base sm:text-lg font-extrabold font-mono text-emerald-700 mt-1 block truncate">
-              {formatRupiah(stats.approvedCreditRevenue || 0)}
+              {formatRupiah((stats.approvedCreditRevenue || 0) + (stats.paidBookingFeeRevenue || 0))}
             </span>
-            <span className="text-[11px] text-slate-500">{stats.totalBookings || 0} total booking</span>
+            <span className="text-[11px] text-slate-500">
+              Fee Order: {formatRupiah(stats.paidBookingFeeRevenue || 0)}
+            </span>
           </div>
           <div className="bg-white p-4">
             <span className="swiss-label block">Aduan Terbuka</span>
@@ -232,6 +278,7 @@ export default function AdminDashboard() {
       <div className="flex flex-wrap border border-slate-300 bg-slate-300 gap-px">
         {[
           { id: 'providers', label: `Verifikasi STR/SIP (${stats.pendingVerifications || 0})`, icon: ShieldCheck },
+          { id: 'booking_fee', label: `Biaya Order (${stats.pendingPaymentTransactions || 0})`, icon: Percent },
           { id: 'credits', label: `Kredit AI & Harga (${stats.pendingCreditOrders || 0})`, icon: Coins },
           { id: 'reports', label: `Pengaduan (${stats.openReports || 0})`, icon: Flag }
         ].map((t) => {
@@ -397,6 +444,258 @@ export default function AdminDashboard() {
               ))
             )}
           </div>
+        </div>
+      )}
+
+      {/* TAB 2B: BIAYA RESERVASI ORDER (OPSI A1) & TRANSAKSI PAYMENT GATEWAY */}
+      {subTab === 'booking_fee' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Daftar Transaksi Pembayaran Fee Order */}
+          <div className="lg:col-span-7 bg-white border border-slate-300">
+            <div className="p-4 border-b border-slate-300 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                  Transaksi Biaya Reservasi Platform ({paymentTransactions.length})
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Endpoint Webhook Siap Gateway: <code className="font-mono">/api/platform/payments/webhook/midtrans</code> &amp;{' '}
+                  <code className="font-mono">/xendit</code>
+                </p>
+              </div>
+            </div>
+            <div className="divide-y divide-slate-200">
+              {paymentTransactions.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  Belum ada transaksi biaya reservasi order dari pasien.
+                </div>
+              ) : (
+                paymentTransactions.map((tx) => (
+                  <div key={tx.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-mono font-extrabold text-slate-900">{tx.order_code}</span>
+                        <span
+                          className={`px-2 py-0.5 text-[10px] font-bold uppercase border ${
+                            tx.status === 'paid'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                              : tx.status === 'refunded'
+                                ? 'bg-sky-50 text-sky-800 border-sky-300'
+                                : tx.status === 'pending'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                  : 'bg-slate-100 text-slate-600 border-slate-300'
+                          }`}
+                        >
+                          {tx.status}
+                        </span>
+                        <span className="text-[10px] font-mono uppercase text-slate-500 border border-slate-200 px-1.5 py-0.5">
+                          {tx.gateway_name} • {tx.payment_channel || 'qris'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-700">
+                        <strong>{tx.bookings?.patient_name || 'Pasien'}</strong> → {tx.providers?.name || 'Klinik'} •{' '}
+                        <strong className="font-mono text-emerald-700">{formatRupiah(tx.amount_idr)}</strong>
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-500">
+                        Jadwal: {tx.bookings?.scheduled_date || '-'} • Status Booking: {tx.bookings?.status || '-'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {tx.status === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => handleProcessPaymentTx(tx, 'mark_paid')}
+                            className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                          >
+                            Verifikasi Lunas
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleProcessPaymentTx(tx, 'mark_expired')}
+                            className="px-2.5 py-1.5 bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                          >
+                            Kadaluarsa
+                          </button>
+                        </>
+                      )}
+                      {tx.status === 'paid' && (
+                        <button
+                          type="button"
+                          onClick={() => handleProcessPaymentTx(tx, 'mark_refunded')}
+                          className="px-2.5 py-1.5 bg-white hover:bg-sky-50 border border-sky-300 text-sky-800 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                        >
+                          Tandai Refund
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Form Pengaturan Fee Opsi A1 */}
+          {bookingFeeForm && (
+            <form onSubmit={handleSaveBookingFee} className="lg:col-span-5 bg-white border border-slate-300 p-5 space-y-4">
+              <div className="pb-2 border-b border-slate-200">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                  Atur Biaya Layanan Order (Opsi A1)
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Dibayar pasien di muka di luar tarif klinik. Pasien walk-in klinik selalu <strong>0% (Gratis)</strong>.
+                </p>
+              </div>
+
+              <label className="flex items-center gap-2.5 p-2.5 bg-slate-50 border border-slate-200 cursor-pointer text-xs font-bold text-slate-800">
+                <input
+                  type="checkbox"
+                  checked={Boolean(bookingFeeForm.enabled)}
+                  onChange={(e) => setBookingFeeForm({ ...bookingFeeForm, enabled: e.target.checked })}
+                  className="w-4 h-4 accent-emerald-700"
+                />
+                <span>Aktifkan Biaya Reservasi Order Online</span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block swiss-label mb-1">Persentase Fee (%)</label>
+                  <input
+                    type="number"
+                    step="0.5"
+                    min={0}
+                    max={30}
+                    value={bookingFeeForm.fee_percent ?? 5}
+                    onChange={(e) =>
+                      setBookingFeeForm({ ...bookingFeeForm, fee_percent: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Flat Jika Tarif Rp 0</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={500}
+                    value={bookingFeeForm.flat_fallback_idr ?? 5000}
+                    onChange={(e) =>
+                      setBookingFeeForm({ ...bookingFeeForm, flat_fallback_idr: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block swiss-label mb-1">Batas Minimal (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={500}
+                    value={bookingFeeForm.min_fee_idr ?? 2500}
+                    onChange={(e) =>
+                      setBookingFeeForm({ ...bookingFeeForm, min_fee_idr: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                  />
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Batas Maksimal (Rp)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step={1000}
+                    value={bookingFeeForm.max_fee_idr ?? 25000}
+                    onChange={(e) =>
+                      setBookingFeeForm({ ...bookingFeeForm, max_fee_idr: Number(e.target.value) || 0 })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                  />
+                  <span className="text-[10px] text-slate-400">0 = tanpa batas atas</span>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bookingFeeForm.charge_homecare_transport !== false}
+                  onChange={(e) =>
+                    setBookingFeeForm({ ...bookingFeeForm, charge_homecare_transport: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-emerald-700"
+                />
+                <span>Sertakan biaya transport homecare dalam basis perhitungan %</span>
+              </label>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block swiss-label mb-1">Mode Payment Gateway</label>
+                  <select
+                    value={bookingFeeForm.payment_gateway_provider || 'manual_ready'}
+                    onChange={(e) =>
+                      setBookingFeeForm({ ...bookingFeeForm, payment_gateway_provider: e.target.value })
+                    }
+                    className="w-full px-3 py-2 text-xs border border-slate-300 bg-white"
+                  >
+                    <option value="manual_ready">Pra-Gateway (QRIS / Simulasi)</option>
+                    <option value="midtrans">Midtrans Snap (Butuh ENV Key)</option>
+                    <option value="xendit">Xendit Invoice (Butuh ENV Key)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block swiss-label mb-1">Batas Waktu (Menit)</label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={1440}
+                    value={bookingFeeForm.payment_expiry_minutes ?? 60}
+                    onChange={(e) =>
+                      setBookingFeeForm({ ...bookingFeeForm, payment_expiry_minutes: Number(e.target.value) || 60 })
+                    }
+                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block swiss-label mb-1">Instruksi Pembayaran ke Pasien</label>
+                <textarea
+                  rows={2}
+                  value={bookingFeeForm.payment_instructions || ''}
+                  onChange={(e) => setBookingFeeForm({ ...bookingFeeForm, payment_instructions: e.target.value })}
+                  className="w-full px-3 py-2 text-xs border border-slate-300"
+                />
+              </div>
+
+              <div className="p-3 bg-emerald-50/70 border border-emerald-200 text-[11px] space-y-1">
+                <span className="swiss-label text-emerald-800 block">Simulasi Tarif Biaya Reservasi</span>
+                {[30000, 150000, 1000000].map((sample) => {
+                  const sim = calculateClientBookingFee({
+                    servicePrice: sample,
+                    homecareFee: 0,
+                    bookingType: 'clinic_appointment',
+                    config: bookingFeeForm
+                  });
+                  return (
+                    <div key={sample} className="flex justify-between font-mono text-slate-700">
+                      <span>Tarif Klinik {formatRupiah(sample)}</span>
+                      <strong className="text-emerald-800">Fee: {formatRupiah(sim.feeAmount)}</strong>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingBookingFee}
+                className="w-full py-2.5 bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {savingBookingFee && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>Simpan Pengaturan Biaya Order</span>
+              </button>
+            </form>
+          )}
         </div>
       )}
 
