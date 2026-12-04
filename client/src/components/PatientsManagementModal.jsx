@@ -9,6 +9,7 @@ import {
   apiSavePatient,
   apiDeletePatient
 } from '../services/api';
+import { useUiDialog } from './UiDialogProvider';
 
 const EMPTY_FORM = {
   id: null,
@@ -28,6 +29,7 @@ export default function PatientsManagementModal({
   onStartConsultationForPatient,
   onOpenSoapReport
 }) {
+  const { uiAlert, uiConfirm } = useUiDialog();
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -98,7 +100,7 @@ export default function PatientsManagementModal({
   const handleSavePatient = async (e) => {
     e.preventDefault();
     if (!formData.name.trim()) {
-      alert('Nama pasien wajib diisi.');
+      uiAlert('Nama pasien wajib diisi.');
       return;
     }
 
@@ -124,14 +126,20 @@ export default function PatientsManagementModal({
       }
     } catch (err) {
       console.error(err);
-      alert('Gagal menyimpan data pasien.');
+      uiAlert('Gagal menyimpan data pasien.');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDeletePatient = async (patientId, patientName) => {
-    if (!window.confirm(`Yakin ingin menghapus data pasien "${patientName}" beserta seluruh rekam medisnya?`)) {
+    const ok = await uiConfirm({
+      title: 'Hapus Data Pasien',
+      message: `Yakin ingin menghapus data pasien "${patientName}" beserta seluruh rekam medisnya?`,
+      confirmText: 'Ya, Hapus',
+      danger: true
+    });
+    if (!ok) {
       return;
     }
 
@@ -141,7 +149,7 @@ export default function PatientsManagementModal({
       await loadPatients();
     } catch (err) {
       console.error(err);
-      alert('Gagal menghapus data pasien.');
+      uiAlert('Gagal menghapus data pasien.');
     }
   };
 

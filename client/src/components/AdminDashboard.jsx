@@ -38,8 +38,10 @@ import {
   CREDENTIAL_ASSIST_STATUS_META,
   calculateClientBookingFee
 } from '../utils/holisticareHelpers';
+import { useUiDialog } from './UiDialogProvider';
 
 export default function AdminDashboard() {
+  const { uiAlert, uiConfirm, uiPrompt } = useUiDialog();
   const [subTab, setSubTab] = useState('providers');
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState({});
@@ -85,11 +87,11 @@ export default function AdminDashboard() {
       setCreditVouchers(res.creditVouchers || []);
       setCredentialRequests(res.credentialRequests || []);
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [uiAlert]);
 
   useEffect(() => {
     loadOverview();
@@ -98,8 +100,16 @@ export default function AdminDashboard() {
   const handleVerify = async (prov, status) => {
     let note = '';
     if (status === 'rejected') {
-      note = window.prompt(`Alasan penolakan verifikasi STR/SIP untuk ${prov.name}:`, '') || '';
-      if (!note.trim()) return;
+      const input = await uiPrompt({
+        title: 'Tolak Verifikasi STR/SIP',
+        message: `Masukkan alasan penolakan verifikasi STR/SIP untuk ${prov.name}.`,
+        label: 'Alasan Penolakan',
+        placeholder: 'cth: Foto dokumen buram / nomor STR tidak sesuai',
+        danger: true,
+        confirmText: 'Tolak Verifikasi'
+      });
+      if (!input) return;
+      note = input;
     }
     try {
       await apiAdminVerifyProvider(prov.id, {
@@ -109,7 +119,7 @@ export default function AdminDashboard() {
       showToast(`Status verifikasi ${prov.name} diubah ke ${status}.`);
       loadOverview();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -117,8 +127,16 @@ export default function AdminDashboard() {
     const nextSuspend = !prov.is_suspended;
     let reason = '';
     if (nextSuspend) {
-      reason = window.prompt(`Alasan suspend sementara untuk ${prov.name}:`, '') || '';
-      if (!reason.trim()) return;
+      const input = await uiPrompt({
+        title: 'Suspend Mitra Sementara',
+        message: `Masukkan alasan penangguhan akun sementara untuk ${prov.name}.`,
+        label: 'Alasan Suspend',
+        placeholder: 'cth: Sedang investigasi pengaduan pasien',
+        danger: true,
+        confirmText: 'Suspend Akun'
+      });
+      if (!input) return;
+      reason = input;
     }
     try {
       await apiAdminToggleSuspend(prov.id, {
@@ -128,14 +146,24 @@ export default function AdminDashboard() {
       showToast(nextSuspend ? `${prov.name} disuspend.` : `Suspend ${prov.name} dicabut.`);
       loadOverview();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
   const handleProcessCreditOrder = async (order, status) => {
     let adminNote = '';
     if (status === 'rejected') {
-      adminNote = window.prompt(`Catatan penolakan order ${order.package_name}:`, '') || '';
+      const input = await uiPrompt({
+        title: 'Tolak Pengajuan Top-Up Kredit',
+        message: `Catatan penolakan order ${order.package_name} (opsional).`,
+        label: 'Catatan Admin',
+        placeholder: 'cth: Bukti transfer belum ditemukan di mutasi bank',
+        required: false,
+        danger: true,
+        confirmText: 'Tolak Order'
+      });
+      if (input === null) return;
+      adminNote = input;
     }
     try {
       await apiAdminProcessCreditOrder(order.id, { status, admin_note: adminNote.trim() || null });
@@ -146,7 +174,7 @@ export default function AdminDashboard() {
       );
       loadOverview();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -159,7 +187,7 @@ export default function AdminDashboard() {
       setPricingForm(res.pricing);
       showToast('Harga & paket kredit AI berhasil diperbarui.');
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSavingPricing(false);
     }
@@ -169,7 +197,7 @@ export default function AdminDashboard() {
     e.preventDefault();
     const amount = parseInt(voucherCreditsAmount, 10);
     if (!amount || amount < 1) {
-      alert('Pilih atau masukkan jumlah kredit voucher terlebih dahulu (minimal 1).');
+      uiAlert('Pilih atau masukkan jumlah kredit voucher terlebih dahulu (minimal 1).');
       return;
     }
     setGeneratingVoucher(true);
@@ -184,20 +212,26 @@ export default function AdminDashboard() {
       showToast(`${(res.vouchers || []).length} kode voucher (+${amount} Kredit) berhasil di-generate.`);
       loadOverview();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setGeneratingVoucher(false);
     }
   };
 
   const handleDeleteVoucher = async (v) => {
-    if (!window.confirm(`Hapus voucher ${v.code}?`)) return;
+    const ok = await uiConfirm({
+      title: 'Hapus Voucher Kredit AI',
+      message: `Hapus kode voucher ${v.code}? Voucher yang sudah dihapus tidak dapat ditukarkan oleh mitra.`,
+      confirmText: 'Ya, Hapus Voucher',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await apiAdminDeleteCreditVoucher(v.id);
       showToast(`Voucher ${v.code} dihapus.`);
       loadOverview();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -215,7 +249,7 @@ export default function AdminDashboard() {
       setBookingFeeForm(res.bookingFeeConfig);
       showToast('Pengaturan biaya layanan booking berhasil disimpan.');
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSavingBookingFee(false);
     }
@@ -224,7 +258,16 @@ export default function AdminDashboard() {
   const handleProcessPaymentTx = async (tx, action) => {
     let reason = '';
     if (action === 'mark_refunded') {
-      reason = window.prompt(`Alasan refund transaksi ${tx.order_code}:`, 'Dibatalkan penyedia') || '';
+      const input = await uiPrompt({
+        title: 'Konfirmasi Refund Transaksi',
+        message: `Masukkan alasan refund untuk transaksi ${tx.order_code}.`,
+        label: 'Alasan Refund',
+        defaultValue: 'Dibatalkan penyedia',
+        required: false,
+        confirmText: 'Tandai Refund'
+      });
+      if (input === null) return;
+      reason = input;
     }
     try {
       await apiAdminProcessPaymentTransaction(tx.id, {
@@ -234,7 +277,7 @@ export default function AdminDashboard() {
       showToast(`Transaksi ${tx.order_code} diperbarui.`);
       loadOverview();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -248,7 +291,7 @@ export default function AdminDashboard() {
       showToast(`Status pengaduan diperbarui ke ${nextStatus}.`);
       loadOverview();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -259,8 +302,16 @@ export default function AdminDashboard() {
     let noteVal = draft.admin_note !== undefined ? draft.admin_note : reqItem.admin_note;
 
     if (nextStatus === 'rejected' && (!noteVal || !String(noteVal).trim())) {
-      noteVal = window.prompt('Alasan penolakan pengajuan pendampingan perizinan:', '') || '';
-      if (!noteVal.trim()) return;
+      const input = await uiPrompt({
+        title: 'Tolak Pengajuan Pendampingan Izin',
+        message: 'Masukkan alasan penolakan agar penyedia jasa mengetahui kekurangannya.',
+        label: 'Alasan Penolakan',
+        placeholder: 'cth: Sertifikat pelatihan belum terstandar / lokasi di luar cakupan',
+        danger: true,
+        confirmText: 'Tolak Pengajuan'
+      });
+      if (!input) return;
+      noteVal = input;
     }
 
     try {
@@ -274,7 +325,7 @@ export default function AdminDashboard() {
       showToast(`Pengajuan pendampingan diperbarui ke status ${nextStatus}.`);
       loadOverview();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 

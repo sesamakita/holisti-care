@@ -4,8 +4,10 @@ import {
   Check, ArrowRight, Activity, ShieldCheck
 } from 'lucide-react';
 import { apiGetPatients } from '../services/api';
+import { useUiDialog } from './UiDialogProvider';
 
 export default function TriageModal({ isOpen, onClose, onStartWithTriage, preselectedPatient = null }) {
+  const { uiAlert } = useUiDialog();
   const [activeTab, setActiveTab] = useState('existing'); // 'existing' | 'new'
   const [patients, setPatients] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -82,7 +84,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage, presel
 
     if (activeTab === 'existing') {
       if (!selectedPatient) {
-        alert('Silakan pilih salah satu pasien terdaftar, atau beralih ke tab Pasien Baru.');
+        uiAlert('Silakan pilih salah satu pasien terdaftar, atau beralih ke tab Pasien Baru.');
         return;
       }
       onStartWithTriage({
@@ -92,7 +94,7 @@ export default function TriageModal({ isOpen, onClose, onStartWithTriage, presel
       });
     } else {
       if (!newName.trim() || !newAge) {
-        alert('Nama pasien dan usia wajib diisi.');
+        uiAlert('Nama pasien dan usia wajib diisi.');
         return;
       }
       const newPatientData = {

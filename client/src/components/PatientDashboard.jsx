@@ -33,8 +33,10 @@ import {
 } from '../services/api';
 import { BOOKING_STATUS_META, PROVIDER_KIND_MAP, formatRupiah } from '../utils/holisticareHelpers';
 import RegionSelector from './RegionSelector';
+import { useUiDialog } from './UiDialogProvider';
 
 export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNotifications }) {
+  const { uiAlert } = useUiDialog();
   const [subTab, setSubTab] = useState('bookings'); // 'bookings' | 'profile'
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -137,7 +139,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
       loadBookings();
       if (onRefreshNotifications) onRefreshNotifications();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSubmittingModal(false);
     }
@@ -154,7 +156,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
         config: res.booking_fee_config || null
       });
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
       setPaymentModal(null);
     } finally {
       setPaymentLoading(false);
@@ -171,7 +173,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
       loadBookings();
       if (onRefreshNotifications) onRefreshNotifications();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setConfirmingPayment(false);
     }
@@ -191,7 +193,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
       loadBookings();
       if (onRefreshNotifications) onRefreshNotifications();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSubmittingModal(false);
     }
@@ -212,7 +214,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
       loadBookings();
       if (onRefreshNotifications) onRefreshNotifications();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSubmittingModal(false);
     }
@@ -228,7 +230,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
       }
       showToast('Profil & riwayat alergi kesehatan disimpan.');
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSavingProfile(false);
     }
@@ -1092,9 +1094,10 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                     description: reportDesc
                   });
                   setReportTarget(null);
-                  alert('Pengaduan Anda telah dikirim ke Admin Platform HolistiCare.');
+                  setReportDesc('');
+                  showToast('Pengaduan Anda telah dikirim ke Admin Platform HolistiCare.');
                 } catch (err) {
-                  alert(err.message);
+                  uiAlert(err.message);
                 } finally {
                   setSubmittingReport(false);
                 }

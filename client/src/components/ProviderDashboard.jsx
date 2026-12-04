@@ -79,6 +79,7 @@ import {
   isHomecareKind
 } from '../utils/holisticareHelpers';
 import RegionSelector from './RegionSelector';
+import { useUiDialog } from './UiDialogProvider';
 
 const getJakartaDateStr = () =>
   new Intl.DateTimeFormat('en-CA', {
@@ -143,6 +144,7 @@ export default function ProviderDashboard({
   pendingInvoiceBookingId,
   onClearPendingInvoiceBooking
 }) {
+  const { uiAlert, uiConfirm } = useUiDialog();
   const [subTab, setSubTab] = useState('bookings');
   const [provider, setProvider] = useState(null);
   const [services, setServices] = useState([]);
@@ -409,7 +411,7 @@ export default function ProviderDashboard({
       showToast('Status kunjungan diperbarui.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -433,28 +435,28 @@ export default function ProviderDashboard({
       const payload = {};
       if (actionModal.type === 'reject') {
         if (!actionModal.reason.trim()) {
-          alert('Alasan penolakan/pembatalan wajib diisi.');
+          uiAlert('Alasan penolakan/pembatalan wajib diisi.');
           setSubmittingAction(false);
           return;
         }
         payload.rejection_reason = actionModal.reason.trim();
       } else if (actionModal.type === 'checkin') {
         if (!actionModal.pin.trim()) {
-          alert('Masukkan 4-digit PIN kedatangan dari pasien.');
+          uiAlert('Masukkan 4-digit PIN kedatangan dari pasien.');
           setSubmittingAction(false);
           return;
         }
         payload.checkin_pin = actionModal.pin.trim();
       } else if (actionModal.type === 'complete') {
         if (!actionModal.notes.trim()) {
-          alert('Catatan tindakan/edukasi pasien wajib diisi sebelum menyelesaikan kunjungan.');
+          uiAlert('Catatan tindakan/edukasi pasien wajib diisi sebelum menyelesaikan kunjungan.');
           setSubmittingAction(false);
           return;
         }
         payload.notes = actionModal.notes.trim();
       } else if (actionModal.type === 'reschedule') {
         if (!actionModal.scheduled_date || !actionModal.scheduled_time) {
-          alert('Tanggal dan jam pengganti wajib diisi.');
+          uiAlert('Tanggal dan jam pengganti wajib diisi.');
           setSubmittingAction(false);
           return;
         }
@@ -473,7 +475,7 @@ export default function ProviderDashboard({
       showToast('Status kunjungan diperbarui.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSubmittingAction(false);
     }
@@ -544,7 +546,7 @@ export default function ProviderDashboard({
       );
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -558,7 +560,7 @@ export default function ProviderDashboard({
         sessions: detail?.sessions || []
       });
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setLoadingPatientHistory(false);
     }
@@ -623,20 +625,26 @@ export default function ProviderDashboard({
       showToast('Data pasien berhasil disimpan.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSavingPatient(false);
     }
   };
 
   const handleDeletePatient = async (patient) => {
-    if (!window.confirm(`Hapus pasien "${patient.name}" (${patient.no_rm})?`)) return;
+    const ok = await uiConfirm({
+      title: 'Hapus Data Pasien',
+      message: `Yakin ingin menghapus pasien "${patient.name}" (${patient.no_rm})?`,
+      confirmText: 'Ya, Hapus',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await apiDeletePatient(patient.id);
       showToast('Data pasien dihapus.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -660,7 +668,7 @@ export default function ProviderDashboard({
       showToast(editingServiceId ? 'Layanan berhasil diperbarui.' : 'Layanan berhasil ditambahkan.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -683,12 +691,18 @@ export default function ProviderDashboard({
   };
 
   const handleDeleteService = async (id) => {
-    if (!window.confirm('Hapus layanan ini?')) return;
+    const ok = await uiConfirm({
+      title: 'Hapus Layanan',
+      message: 'Yakin ingin menghapus layanan ini dari daftar tarif?',
+      confirmText: 'Ya, Hapus',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await apiDeleteService(id);
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -707,7 +721,7 @@ export default function ProviderDashboard({
       showToast(nextActive ? `Layanan "${svc.title}" diaktifkan.` : `Layanan "${svc.title}" dijeda sementara.`);
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -736,14 +750,20 @@ export default function ProviderDashboard({
       setCatStock('');
       showToast('Item katalog Obat/Herbal/BHP ditambahkan.');
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSavingCatalog(false);
     }
   };
 
   const handleDeleteCatalogItem = async (catId) => {
-    if (!window.confirm('Hapus item ini dari katalog?')) return;
+    const ok = await uiConfirm({
+      title: 'Hapus Item Katalog',
+      message: 'Yakin ingin menghapus item ini dari katalog obat/herbal/BHP?',
+      confirmText: 'Ya, Hapus',
+      danger: true
+    });
+    if (!ok) return;
     try {
       const nextCatalog = catalogItems.filter((c) => c.id !== catId);
       const nextSchedule = { ...(provider?.schedule_info || {}), catalog_items: nextCatalog };
@@ -752,7 +772,7 @@ export default function ProviderDashboard({
       setProfileForm(res.provider);
       showToast('Item katalog dihapus.');
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -777,7 +797,7 @@ export default function ProviderDashboard({
   const handleCreateInvoice = async (e) => {
     e.preventDefault();
     if (!invoiceBooking.patient_name || !invoiceBooking.patient_name.trim()) {
-      alert('Nama pasien wajib diisi.');
+      uiAlert('Nama pasien wajib diisi.');
       return;
     }
     const validItems = invItems
@@ -789,7 +809,7 @@ export default function ProviderDashboard({
       }));
 
     if (validItems.length === 0) {
-      alert('Minimal harus ada 1 item tagihan.');
+      uiAlert('Minimal harus ada 1 item tagihan.');
       return;
     }
 
@@ -815,7 +835,7 @@ export default function ProviderDashboard({
       showToast('Invoice berhasil diterbitkan.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -826,7 +846,7 @@ export default function ProviderDashboard({
       showToast(`Invoice ditandai Lunas (${method.toUpperCase()}).`);
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -839,7 +859,7 @@ export default function ProviderDashboard({
       setProfileForm(res.provider);
       showToast(successMessage);
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSavingProfile(false);
     }
@@ -854,7 +874,7 @@ export default function ProviderDashboard({
     e.target.value = '';
     if (!file) return;
     if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) {
-      alert('Format file harus PNG, JPG/JPEG, atau WebP.');
+      uiAlert('Format file harus PNG, JPG/JPEG, atau WebP.');
       return;
     }
     const reader = new FileReader();
@@ -875,7 +895,7 @@ export default function ProviderDashboard({
         }
         setProfileForm((prev) => ({ ...prev, [field]: dataUrl }));
       };
-      img.onerror = () => alert('Berkas gambar tidak dapat dibaca.');
+      img.onerror = () => uiAlert('Berkas gambar tidak dapat dibaca.');
       img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
@@ -895,7 +915,7 @@ export default function ProviderDashboard({
           : 'Praktek ditutup sementara. Booking baru dinonaktifkan.'
       );
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setTogglingActive(false);
     }
@@ -924,7 +944,7 @@ export default function ProviderDashboard({
       showToast('Balasan ulasan berhasil dikirim ke pasien.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setReplyingReviewId(null);
     }
@@ -1047,7 +1067,7 @@ export default function ProviderDashboard({
       showToast('Permintaan top-up kredit AI dikirim. Menunggu persetujuan Admin Platform.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSubmittingCreditOrder(false);
     }
@@ -1064,7 +1084,7 @@ export default function ProviderDashboard({
       showToast(`Voucher ${res.code} ditukar! +${res.credits_added} Kredit AI ditambahkan.`);
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setRedeemingVoucher(false);
     }
@@ -1091,20 +1111,26 @@ export default function ProviderDashboard({
       showToast('Pengajuan pendampingan perizinan resmi dikirim ke tim Admin Platform.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     } finally {
       setSubmittingAssist(false);
     }
   };
 
   const handleCancelCredentialAssist = async (reqItem) => {
-    if (!window.confirm('Batalkan pengajuan pendampingan perizinan ini?')) return;
+    const ok = await uiConfirm({
+      title: 'Batalkan Pengajuan Perizinan',
+      message: 'Yakin ingin membatalkan pengajuan pendampingan perizinan ini?',
+      confirmText: 'Ya, Batalkan',
+      danger: true
+    });
+    if (!ok) return;
     try {
       await apiCancelCredentialRequest(reqItem.id);
       showToast('Pengajuan pendampingan dibatalkan.');
       loadAll();
     } catch (err) {
-      alert(err.message);
+      uiAlert(err.message);
     }
   };
 
@@ -4279,7 +4305,7 @@ export default function ProviderDashboard({
                   setReportModal(null);
                   showToast('Laporan telah dikirim ke Admin Platform.');
                 } catch (err) {
-                  alert(err.message);
+                  uiAlert(err.message);
                 } finally {
                   setSubmittingReport(false);
                 }

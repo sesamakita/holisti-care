@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import BodyMapVisualizer from './BodyMapVisualizer.jsx';
 import { formatClinicalText } from '../utils/holisticareHelpers';
+import { useUiDialog } from './UiDialogProvider';
 
 export default function SoapModal({
   isOpen,
@@ -21,6 +22,7 @@ export default function SoapModal({
   bookingId = null,
   onCompleteAndInvoice = null
 }) {
+  const { uiConfirm } = useUiDialog();
   const [copied, setCopied] = useState(false);
   const [copiedPatient, setCopiedPatient] = useState(false);
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'farmasi' | 'bekam' | 'akupunktur' | 'herbal'
@@ -71,7 +73,13 @@ export default function SoapModal({
 
   const handleLockClick = async () => {
     if (!onLockSession || isLocked) return;
-    if (!window.confirm('Kunci & tandatangani rekam medis SOAP ini? Setelah dikunci, isi utama SOAP tidak dapat diubah lagi.')) {
+    const ok = await uiConfirm({
+      title: 'Kunci & Tandatangani SOAP',
+      message: 'Kunci & tandatangani rekam medis SOAP ini? Setelah dikunci, isi utama SOAP tidak dapat diubah lagi.',
+      confirmText: 'Ya, Sign & Lock',
+      danger: false
+    });
+    if (!ok) {
       return;
     }
     setModalError(null);
