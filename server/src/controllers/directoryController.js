@@ -58,7 +58,6 @@ export async function listProviders(req, res) {
       .from('providers')
       .select('*, services(id, title, description, service_mode, price, duration_minutes, is_active)')
       .eq('is_active', true)
-      .order('verification_status', { ascending: false })
       .order('created_at', { ascending: false });
 
     if (kind && kind !== 'all') {
@@ -75,10 +74,6 @@ export async function listProviders(req, res) {
 
     if (city && city.trim() !== '') {
       query = query.ilike('city', `%${city.trim()}%`);
-    }
-
-    if (district && district.trim() !== '') {
-      query = query.ilike('district', `%${district.trim()}%`);
     }
 
     if (village && village.trim() !== '') {
@@ -102,13 +97,62 @@ export async function listProviders(req, res) {
         services: (p.services || []).filter((s) => s.is_active !== false)
       }));
 
-    if (q && q.trim() !== '') {
-      const tokens = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (district && district.trim() !== '') {
+      const cleanDistrict = district
+        .trim()
+        .replace(/^kecamatan\s+/i, '')
+        .toLowerCase();
+      if (cleanDistrict) {
+        providers = providers.filter((p) => {
+          const districtText = (p.district || '').toLowerCase();
+          const coverageText = (p.homecare_coverage || '').toLowerCase();
+          const addressText = (p.address || '').toLowerCase();
+          return (
+            districtText.includes(cleanDistrict) ||
+            coverageText.includes(cleanDistrict) ||
+            addressText.includes(cleanDistrict)
+          );
+        });
+      }
+    }
+
+    const tokens =
+      q && q.trim() !== ''
+        ? q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+        : [];
+
+    if (tokens.length > 0) {
       providers = providers.filter((p) => {
         const haystack = buildProviderSearchText(p);
         return tokens.every((token) => haystack.includes(token));
       });
     }
+
+    const verificationRank = { verified: 3, pending: 2, rejected: 1 };
+    const getQueryRelevance = (p) => {
+      if (tokens.length === 0) return 0;
+      const primary = [
+        p.name,
+        p.specialty,
+        ...(p.services || []).map((s) => s.title)
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return tokens.reduce((score, token) => score + (primary.includes(token) ? 1 : 0), 0);
+    };
+
+    providers.sort((a, b) => {
+      const rankDiff =
+        (verificationRank[b.verification_status] || 0) -
+        (verificationRank[a.verification_status] || 0);
+      if (rankDiff !== 0) return rankDiff;
+
+      const relDiff = getQueryRelevance(b) - getQueryRelevance(a);
+      if (relDiff !== 0) return relDiff;
+
+      return new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime();
+    });
 
     return res.json({ success: true, providers });
   } catch (err) {

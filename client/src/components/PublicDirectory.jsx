@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Search,
   MapPin,
@@ -6,6 +6,7 @@ import {
   Clock,
   Calendar,
   X,
+  RotateCcw,
   CheckCircle2,
   Loader2,
   ArrowUpRight,
@@ -26,7 +27,7 @@ import {
   formatRegencyDisplay,
   calculateClientBookingFee
 } from '../utils/holisticareHelpers';
-import { ALL_INDONESIA_PROVINCES } from '../services/wilayahService';
+import { ALL_INDONESIA_PROVINCES, wilayahService } from '../services/wilayahService';
 import ProviderVisual from './ProviderVisual';
 
 export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) {
@@ -38,6 +39,17 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
   const [districtFilter, setDistrictFilter] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [verifiedOnly, setVerifiedOnly] = useState(false);
+
+  // State data wilayah berjenjang (Provinsi -> Kab/Kota -> Kecamatan)
+  const [provinces, setProvinces] = useState(ALL_INDONESIA_PROVINCES);
+  const [selectedProvId, setSelectedProvId] = useState('');
+  const [regencies, setRegencies] = useState([]);
+  const [selectedRegId, setSelectedRegId] = useState('');
+  const [districts, setDistricts] = useState([]);
+  const [selectedDistId, setSelectedDistId] = useState('');
+  const [loadingRegion, setLoadingRegion] = useState({ reg: false, dist: false });
+  const requestSeqRef = useRef(0);
+  const regionSeqRef = useRef({ reg: 0, dist: 0 });
 
   // Booking Modal State
   const [selectedProvider, setSelectedProvider] = useState(null);
@@ -70,7 +82,120 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
       .catch(() => {});
   }, []);
 
+  useEffect(() => {
+    let active = true;
+    wilayahService
+      .getProvinces()
+      .then((list) => {
+        if (active && Array.isArray(list) && list.length > 0) {
+          setProvinces(list);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleProvinceChange = async (e) => {
+    const provId = e.target.value;
+    const provObj = provinces.find((p) => p.id === provId);
+    setSelectedProvId(provId);
+    setProvinceFilter(provObj ? provObj.name : '');
+
+    // Reset dropdown anak ketika provinsi berubah
+    const nextRegSeq = ++regionSeqRef.current.reg;
+    regionSeqRef.current.dist += 1;
+    setSelectedRegId('');
+    setCityFilter('');
+    setRegencies([]);
+    setSelectedDistId('');
+    setDistrictFilter('');
+    setDistricts([]);
+
+    if (!provId) {
+      setLoadingRegion({ reg: false, dist: false });
+      return;
+    }
+
+    setLoadingRegion({ reg: true, dist: false });
+    try {
+      const list = await wilayahService.getRegencies(provId);
+      if (regionSeqRef.current.reg === nextRegSeq) {
+        setRegencies(list || []);
+      }
+    } finally {
+      if (regionSeqRef.current.reg === nextRegSeq) {
+        setLoadingRegion((prev) => ({ ...prev, reg: false }));
+      }
+    }
+  };
+
+  const handleRegencyChange = async (e) => {
+    const regId = e.target.value;
+    const regObj = regencies.find((r) => r.id === regId);
+    setSelectedRegId(regId);
+    setCityFilter(regObj ? regObj.name : '');
+
+    // Reset dropdown kecamatan ketika kab/kota berubah
+    const nextDistSeq = ++regionSeqRef.current.dist;
+    setSelectedDistId('');
+    setDistrictFilter('');
+    setDistricts([]);
+
+    if (!regId) {
+      setLoadingRegion((prev) => ({ ...prev, dist: false }));
+      return;
+    }
+
+    setLoadingRegion((prev) => ({ ...prev, dist: true }));
+    try {
+      const list = await wilayahService.getDistricts(regId);
+      if (regionSeqRef.current.dist === nextDistSeq) {
+        setDistricts(list || []);
+      }
+    } finally {
+      if (regionSeqRef.current.dist === nextDistSeq) {
+        setLoadingRegion((prev) => ({ ...prev, dist: false }));
+      }
+    }
+  };
+
+  const handleDistrictChange = (e) => {
+    const distId = e.target.value;
+    const distObj = districts.find((d) => d.id === distId);
+    setSelectedDistId(distId);
+    setDistrictFilter(distObj ? distObj.name : '');
+  };
+
+  const handleResetFilters = () => {
+    regionSeqRef.current.reg += 1;
+    regionSeqRef.current.dist += 1;
+    setSearchQuery('');
+    setGroupFilter('all');
+    setVerifiedOnly(false);
+    setSelectedProvId('');
+    setProvinceFilter('');
+    setSelectedRegId('');
+    setCityFilter('');
+    setRegencies([]);
+    setSelectedDistId('');
+    setDistrictFilter('');
+    setDistricts([]);
+    setLoadingRegion({ reg: false, dist: false });
+  };
+
+  const hasActiveFilters = Boolean(
+    searchQuery.trim() ||
+      provinceFilter ||
+      cityFilter ||
+      districtFilter ||
+      verifiedOnly ||
+      groupFilter !== 'all'
+  );
+
   const loadProviders = useCallback(async () => {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     try {
       const filters = {
@@ -86,11 +211,15 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
         filters.group = groupFilter;
       }
       const list = await apiListProviders(filters);
-      setProviders(list);
+      if (seq === requestSeqRef.current) {
+        setProviders(list);
+      }
     } catch (err) {
       console.error(err);
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [groupFilter, provinceFilter, cityFilter, districtFilter, searchQuery, verifiedOnly]);
 
@@ -264,47 +393,89 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
         {/* Search & Location Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 bg-slate-300 gap-px">
           <div className="relative bg-white">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Cari nama, terapi, jadwal, lokasi..."
-              className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
+              className="w-full pl-10 pr-9 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                title="Bersihkan kata kunci"
+                aria-label="Bersihkan kata kunci"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <div className="relative bg-white">
-            <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
-              value={provinceFilter}
-              onChange={(e) => setProvinceFilter(e.target.value)}
-              className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
+              value={selectedProvId}
+              onChange={handleProvinceChange}
+              aria-label="Filter Provinsi"
+              className="w-full pl-10 pr-8 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px] cursor-pointer"
             >
               <option value="">Semua Provinsi</option>
-              {ALL_INDONESIA_PROVINCES.map((prov) => (
-                <option key={prov.id} value={prov.name}>{prov.name}</option>
+              {provinces.map((prov) => (
+                <option key={prov.id} value={prov.id}>{prov.name}</option>
               ))}
             </select>
           </div>
           <div className="relative bg-white">
-            <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={cityFilter}
-              onChange={(e) => setCityFilter(e.target.value)}
-              placeholder="Kota / Kabupaten"
-              className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
-            />
+            {loadingRegion.reg ? (
+              <Loader2 className="w-4 h-4 text-emerald-700 animate-spin absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            ) : (
+              <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            )}
+            <select
+              value={selectedRegId}
+              onChange={handleRegencyChange}
+              disabled={!selectedProvId || loadingRegion.reg}
+              aria-label="Filter Kota atau Kabupaten"
+              className="w-full pl-10 pr-8 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px] cursor-pointer disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
+            >
+              <option value="">
+                {loadingRegion.reg
+                  ? 'Memuat Kab/Kota...'
+                  : !selectedProvId
+                  ? 'Pilih Provinsi dulu'
+                  : 'Semua Kab/Kota'}
+              </option>
+              {regencies.map((reg) => (
+                <option key={reg.id} value={reg.id}>{reg.name}</option>
+              ))}
+            </select>
           </div>
           <div className="relative bg-white">
-            <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={districtFilter}
-              onChange={(e) => setDistrictFilter(e.target.value)}
-              placeholder="Kecamatan / Area lokal"
-              className="w-full pl-10 pr-3 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px]"
-            />
+            {loadingRegion.dist ? (
+              <Loader2 className="w-4 h-4 text-emerald-700 animate-spin absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            ) : (
+              <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            )}
+            <select
+              value={selectedDistId}
+              onChange={handleDistrictChange}
+              disabled={!selectedRegId || loadingRegion.dist}
+              aria-label="Filter Kecamatan"
+              className="w-full pl-10 pr-8 py-3 text-sm bg-white focus:outline-none focus:bg-emerald-50/30 min-h-[48px] cursor-pointer disabled:bg-slate-50 disabled:text-slate-400 disabled:cursor-not-allowed"
+            >
+              <option value="">
+                {loadingRegion.dist
+                  ? 'Memuat Kecamatan...'
+                  : !selectedRegId
+                  ? 'Pilih Kab/Kota dulu'
+                  : 'Semua Kecamatan'}
+              </option>
+              {districts.map((dist) => (
+                <option key={dist.id} value={dist.id}>{dist.name}</option>
+              ))}
+            </select>
           </div>
           <label className="flex items-center gap-2.5 px-4 py-3 bg-white text-xs font-bold uppercase tracking-wider text-slate-700 cursor-pointer select-none min-h-[48px] hover:bg-slate-50">
             <input
@@ -320,8 +491,20 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
       </section>
 
       {/* Section Header */}
-      <div className="flex items-center justify-between border-b border-slate-300 pb-2.5">
-        <span className="swiss-label">Hasil Direktori Aktif</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-300 pb-2.5">
+        <div className="flex items-center gap-3">
+          <span className="swiss-label">Hasil Direktori Aktif</span>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 transition-colors"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset Filter</span>
+            </button>
+          )}
+        </div>
         <span className="font-mono text-xs font-bold text-slate-700 swiss-tabular">
           {loading ? '...' : `${providers.length} TERSEDIA`}
         </span>
@@ -334,11 +517,21 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
           <span className="text-xs font-bold uppercase tracking-wider">Memuat Direktori HolistiCare...</span>
         </div>
       ) : providers.length === 0 ? (
-        <div className="bg-white border border-slate-300 p-10 text-center space-y-2">
+        <div className="bg-white border border-slate-300 p-10 text-center space-y-3">
           <p className="text-sm font-bold text-slate-800">Belum ada penyedia layanan yang cocok dengan filter Anda.</p>
           <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
-            Coba bersihkan filter kota/kecamatan, atau daftar sebagai Klinik, Dokter, Terapis, Perawat, maupun Bidan untuk tampil di direktori ini.
+            Coba bersihkan filter wilayah atau kata kunci, atau daftar sebagai Klinik, Dokter, Terapis, Perawat, maupun Bidan untuk tampil di direktori ini.
           </p>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white bg-emerald-800 hover:bg-emerald-900 transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Semua Filter</span>
+            </button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 bg-slate-300 gap-px border border-slate-300">

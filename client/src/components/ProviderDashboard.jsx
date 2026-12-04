@@ -1090,8 +1090,14 @@ export default function ProviderDashboard({
     }
   };
 
+  const CREDENTIAL_ASSIST_AVAILABLE = false;
+
   const handleCreateCredentialAssist = async (e) => {
     e.preventDefault();
+    if (!CREDENTIAL_ASSIST_AVAILABLE) {
+      uiAlert('Layanan pendampingan pengurusan STR / SIP / SIPT saat ini belum tersedia.');
+      return;
+    }
     setSubmittingAssist(true);
     try {
       await apiCreateCredentialRequest({
@@ -1307,23 +1313,16 @@ export default function ProviderDashboard({
       {(provider?.is_suspended || provider?.verification_status !== 'verified' || provider?.is_active === false || credentialWarnings.length > 0) && (
         <div className="space-y-2">
           {provider?.verification_status !== 'verified' && !provider?.is_suspended && (
-            <div className="p-3 bg-indigo-50 border border-indigo-300 text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2">
+            <div className="p-3 bg-amber-50/70 border border-amber-300 text-xs text-slate-900 flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-2 font-semibold">
-                <FileCheck2 className="w-4 h-4 text-indigo-700 shrink-0" />
+                <FileCheck2 className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>
-                  Akun Anda belum terverifikasi STR/SIP/SIPT. Belum punya izin atau butuh bantuan pemberkasan resmi ke SatuSehat / OSS / Dinkes?
+                  Akun Anda belum terverifikasi STR/SIP/SIPT. Layanan pendampingan pengurusan izin resmi (STR / SIP / SIPT) saat ini <strong>belum tersedia</strong>.
                 </span>
               </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setSubTab('profile');
-                  setAssistFormOpen(true);
-                }}
-                className="px-3 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
-              >
-                Ajukan Pendampingan STR/SIP/SIPT
-              </button>
+              <span className="px-2.5 py-1 bg-amber-100 border border-amber-300 text-amber-900 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                Pendampingan Belum Tersedia
+              </span>
             </div>
           )}
           {provider?.is_suspended && (
@@ -3187,26 +3186,39 @@ export default function ProviderDashboard({
           <div className="bg-white border border-slate-300 p-5 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200">
               <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  <FileCheck2 className="w-4 h-4 text-indigo-700" />
+                <div className="flex flex-wrap items-center gap-2">
+                  <FileCheck2 className="w-4 h-4 text-amber-700" />
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
-                    Ajukan Pendampingan Pengurusan STR / SIP / SIPT (STPT) Resmi
+                    Pendampingan Pengurusan STR / SIP / SIPT (STPT) Resmi
                   </h3>
+                  <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                    Belum Tersedia
+                  </span>
                 </div>
                 <p className="text-[11px] text-slate-600 leading-relaxed">
-                  Layanan konsultasi &amp; pendampingan administrasi resmi ke SatuSehat SDMK, OSS RBA, PTSP &amp; Dinkes berdasarkan ijazah/sertifikat asli pemohon. Biaya jasa diinformasikan setelah review kelayakan berkas.
+                  Layanan konsultasi &amp; pendampingan administrasi resmi ke SatuSehat SDMK, OSS RBA, PTSP &amp; Dinkes saat ini <strong>belum tersedia</strong> (dalam tahap persiapan). Untuk sementara, silakan lengkapi nomor STR / SIP / SIPT yang sudah Anda miliki pada profil praktek di atas.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setAssistFormOpen((v) => !v)}
-                className="px-3.5 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0"
-              >
-                {assistFormOpen ? 'Tutup Form' : '+ Ajukan Pengurusan Izin'}
-              </button>
+              {CREDENTIAL_ASSIST_AVAILABLE ? (
+                <button
+                  type="button"
+                  onClick={() => setAssistFormOpen((v) => !v)}
+                  className="px-3.5 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0"
+                >
+                  {assistFormOpen ? 'Tutup Form' : '+ Ajukan Pengurusan Izin'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  className="px-3.5 py-2 bg-slate-100 border border-slate-300 text-slate-500 text-xs font-bold uppercase tracking-wider cursor-not-allowed shrink-0"
+                >
+                  Belum Tersedia
+                </button>
+              )}
             </div>
 
-            {assistFormOpen && (
+            {CREDENTIAL_ASSIST_AVAILABLE && assistFormOpen && (
               <form onSubmit={handleCreateCredentialAssist} className="p-4 bg-slate-50 border border-slate-300 space-y-3.5">
                 <div>
                   <label className="block swiss-label mb-1.5">Pilih Jenis Perizinan yang Diajukan *</label>
@@ -3328,12 +3340,13 @@ export default function ProviderDashboard({
             )}
 
             {/* Daftar Riwayat Pengajuan Pendampingan Izin */}
-            <div className="divide-y divide-slate-200 border border-slate-200">
-              {credentialRequests.length === 0 ? (
-                <div className="p-5 text-center text-xs text-slate-500">
-                  Belum ada pengajuan pendampingan perizinan resmi.
-                </div>
-              ) : (
+            {(CREDENTIAL_ASSIST_AVAILABLE || credentialRequests.length > 0) && (
+              <div className="divide-y divide-slate-200 border border-slate-200">
+                {credentialRequests.length === 0 ? (
+                  <div className="p-5 text-center text-xs text-slate-500">
+                    Belum ada pengajuan pendampingan perizinan resmi.
+                  </div>
+                ) : (
                 credentialRequests.map((item) => {
                   const typeMeta = CREDENTIAL_ASSIST_TYPES.find((t) => t.value === item.request_type);
                   const stMeta = CREDENTIAL_ASSIST_STATUS_META[item.status] || CREDENTIAL_ASSIST_STATUS_META.review;
@@ -3381,7 +3394,8 @@ export default function ProviderDashboard({
                   );
                 })
               )}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       )}

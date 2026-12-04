@@ -414,7 +414,7 @@ export default function AdminDashboard() {
       <div className="flex flex-wrap border border-slate-300 bg-slate-300 gap-px">
         {[
           { id: 'providers', label: `Verifikasi STR/SIP (${stats.pendingVerifications || 0})`, icon: ShieldCheck },
-          { id: 'credentials', label: `Pendampingan Izin (${stats.pendingCredentialRequests || 0})`, icon: FileCheck2 },
+          { id: 'credentials', label: `Pendampingan Izin (${stats.pendingCredentialRequests || 0}) • Belum Tersedia`, icon: FileCheck2 },
           { id: 'booking_fee', label: `Biaya Order (${stats.pendingPaymentTransactions || 0})`, icon: Percent },
           { id: 'credits', label: `Kredit AI & Harga (${stats.pendingCreditOrders || 0})`, icon: Coins },
           { id: 'reports', label: `Pengaduan (${stats.openReports || 0})`, icon: Flag }
@@ -589,11 +589,16 @@ export default function AdminDashboard() {
         <div className="bg-white border border-slate-300">
           <div className="p-4 border-b border-slate-300 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                Pengajuan Pendampingan Perizinan Resmi Mitra ({credentialRequests.length})
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                  Pengajuan Pendampingan Perizinan Resmi Mitra ({credentialRequests.length})
+                </h2>
+                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-amber-100 text-amber-900 border border-amber-300">
+                  Sementara Belum Tersedia
+                </span>
+              </div>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Tinjau kelayakan ijazah/sertifikat, tetapkan biaya jasa pendampingan, pantau progres SatuSehat/OSS/Dinkes, lalu verifikasi hijau akun mitra saat izin terbit.
+                Fitur pengajuan pendampingan STR / SIP / SIPT-STPT / NIB dari penyedia jasa sementara ditandai Belum Tersedia. Riwayat pengajuan yang pernah masuk tetap dapat ditinjau di bawah ini.
               </p>
             </div>
           </div>

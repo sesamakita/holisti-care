@@ -851,6 +851,7 @@ export async function handlePaymentWebhook(req, res) {
 
 /* ==================== PENDAMPINGAN PERIZINAN RESMI (STR / SIP / SIPT-STPT) ==================== */
 
+const CREDENTIAL_ASSIST_ENABLED = false;
 const VALID_ASSIST_TYPES = ['str_seumur_hidup', 'sip_nakes', 'sipt_stpt', 'nib_izin_klinik'];
 const VALID_ASSIST_STATUSES = ['review', 'awaiting_payment', 'in_progress', 'completed', 'rejected', 'cancelled'];
 const ASSIST_TYPE_LABELS = {
@@ -885,6 +886,13 @@ export async function getMyCredentialAssistRequests(req, res) {
 
 export async function createCredentialAssistRequest(req, res) {
   try {
+    if (!CREDENTIAL_ASSIST_ENABLED) {
+      return res.status(503).json({
+        success: false,
+        message: 'Layanan pendampingan pengurusan STR / SIP / SIPT saat ini belum tersedia.'
+      });
+    }
+
     const provider = req.provider;
     if (!provider) {
       return res.status(404).json({ success: false, message: 'Profil penyedia jasa belum ditemukan.' });
