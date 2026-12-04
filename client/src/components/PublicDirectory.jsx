@@ -19,6 +19,7 @@ import {
   apiListProviders,
   apiCreateBooking,
   apiGetBookingFeeConfig,
+  apiGetBookingPayment,
   apiConfirmBookingPayment,
   apiGetMyWallet
 } from '../services/api';
@@ -31,6 +32,7 @@ import {
 } from '../utils/holisticareHelpers';
 import { ALL_INDONESIA_PROVINCES, wilayahService } from '../services/wilayahService';
 import ProviderVisual from './ProviderVisual';
+import QrisDanaPaymentPanel from './QrisDanaPaymentPanel';
 
 export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) {
   const [providers, setProviders] = useState([]);
@@ -74,6 +76,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
   const [bookingSuccess, setBookingSuccess] = useState(null);
   const [paymentTx, setPaymentTx] = useState(null);
   const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const [checkingPaymentStatus, setCheckingPaymentStatus] = useState(false);
   const [bookingFeeConfig, setBookingFeeConfig] = useState(null);
   const [walletBalance, setWalletBalance] = useState(null);
 
@@ -335,6 +338,28 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
       setBookingError(err.message);
     } finally {
       setConfirmingPayment(false);
+    }
+  };
+
+  const handleCheckCheckoutStatus = async (silent = false) => {
+    if (!bookingSuccess?.id) return;
+    if (!silent) setCheckingPaymentStatus(true);
+    try {
+      const res = await apiGetBookingPayment(bookingSuccess.id);
+      if (res?.bookingFeeConfig || res?.booking_fee_config) {
+        setBookingFeeConfig(res.booking_fee_config || res.bookingFeeConfig);
+      }
+      if (res?.payment_transaction) setPaymentTx(res.payment_transaction);
+      if (res?.booking && res.booking.status !== 'awaiting_payment') {
+        setBookingSuccess(res.booking);
+        if (onBookingCreated) onBookingCreated(res.booking);
+      } else if (!silent) {
+        setBookingError('Pembayaran belum masuk. Pastikan nominal transfer tepat hingga 3 digit kode unik.');
+      }
+    } catch (err) {
+      if (!silent) setBookingError(err.message);
+    } finally {
+      if (!silent) setCheckingPaymentStatus(false);
     }
   };
 
@@ -740,24 +765,26 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                       </strong>{' '}
                       dibayar langsung ke klinik saat kunjungan.
                     </p>
-                    {paymentTx?.gateway_qr_string && (
+                    {paymentTx?.gateway_qr_string && paymentTx?.gateway_name !== 'qris_listener' && (
                       <div className="p-2.5 bg-white border border-dashed border-slate-400 font-mono text-[11px] text-slate-700 break-all">
                         REF QRIS: {paymentTx.gateway_qr_string}
                       </div>
                     )}
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {auth?.user && (() => {
-                      const feeNeeded = Number(paymentTx?.amount_idr || bookingSuccess.platform_fee_amount || 0);
+                      const walletFeeNeeded = Number(
+                        bookingSuccess.platform_fee_amount || paymentTx?.base_amount_idr || paymentTx?.amount_idr || 0
+                      );
                       const bal = Number(walletBalance || 0);
-                      const canUseWallet = feeNeeded > 0 && bal >= feeNeeded;
+                      const canUseWallet = walletFeeNeeded > 0 && bal >= walletFeeNeeded;
                       return (
                         <div className="p-3 bg-slate-50 border border-slate-300 space-y-2">
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-bold text-slate-800 flex items-center gap-1.5">
                               <Wallet className="w-3.5 h-3.5 text-emerald-700" />
-                              <span>Saldo HolistiCare</span>
+                              <span>Saldo HolistiCare (Tanpa Kode Unik: {formatRupiah(walletFeeNeeded)})</span>
                             </span>
                             <span className="font-mono font-extrabold text-emerald-800">
                               {walletBalance === null ? '...' : formatRupiah(bal)}
@@ -781,7 +808,14 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                       );
                     })()}
 
-                    {paymentTx?.gateway_payment_url ? (
+                    {paymentTx?.gateway_name === 'qris_listener' ? (
+                      <QrisDanaPaymentPanel
+                        transaction={paymentTx}
+                        config={bookingFeeConfig || {}}
+                        onCheckStatus={handleCheckCheckoutStatus}
+                        checkingStatus={checkingPaymentStatus}
+                      />
+                    ) : paymentTx?.gateway_payment_url ? (
                       <a
                         href={paymentTx.gateway_payment_url}
                         target="_blank"

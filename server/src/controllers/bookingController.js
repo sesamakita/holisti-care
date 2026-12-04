@@ -4,9 +4,73 @@ import {
   loadBookingFeeConfig,
   calculatePlatformBookingFee,
   generatePaymentOrderCode,
+  allocateUniquePaymentAmount,
   createGatewayCharge,
   settleBookingFeeTransaction
 } from '../services/paymentGatewayService.js';
+
+async function createPendingBookingPaymentTx(
+  db,
+  { booking, providerName, serviceTitle, user, feeConfig, feeCalc, skipUniqueCode = false }
+) {
+  const orderCode = generatePaymentOrderCode();
+  const useUnique = feeConfig?.payment_gateway_provider === 'qris_listener' && !skipUniqueCode;
+  const allocated = useUnique
+    ? await allocateUniquePaymentAmount(db, feeCalc.fee_amount)
+    : { baseAmount: feeCalc.fee_amount, uniqueCode: 0, expectedAmount: feeCalc.fee_amount };
+
+  const gatewayCharge = await createGatewayCharge({
+    orderCode,
+    amountIdr: allocated.expectedAmount,
+    uniqueCode: allocated.uniqueCode,
+    customer: {
+      name: booking.patient_name,
+      phone: booking.patient_phone,
+      email: user?.email
+    },
+    itemName: `Biaya Reservasi ${serviceTitle || providerName || 'Klinik'}`.trim(),
+    config: feeConfig
+  });
+
+  const baseInsert = {
+    order_code: orderCode,
+    booking_id: booking.id,
+    provider_id: booking.provider_id,
+    patient_user_id: user.id,
+    amount_idr: allocated.expectedAmount,
+    base_amount_idr: allocated.baseAmount,
+    unique_code: allocated.uniqueCode,
+    expected_amount_idr: allocated.expectedAmount,
+    fee_breakdown: {
+      ...feeCalc,
+      base_amount_idr: allocated.baseAmount,
+      unique_code: allocated.uniqueCode,
+      expected_amount_idr: allocated.expectedAmount
+    },
+    ...gatewayCharge,
+    status: 'pending'
+  };
+
+  let { data: txData, error: txErr } = await db
+    .from('platform_payment_transactions')
+    .insert(baseInsert)
+    .select()
+    .single();
+
+  if (txErr && (txErr.message?.includes('expected_amount_idr') || txErr.message?.includes('base_amount_idr'))) {
+    // Fallback apabila kolom baru 8H belum dijalankan di Supabase
+    const { base_amount_idr, unique_code, expected_amount_idr, ...legacyInsert } = baseInsert;
+    const retry = await db
+      .from('platform_payment_transactions')
+      .insert(legacyInsert)
+      .select()
+      .single();
+    txData = retry.data;
+    txErr = retry.error;
+  }
+
+  return { txData, txErr };
+}
 
 function buildPatientSummaryFromSession(session) {
   if (!session) return null;
@@ -272,33 +336,15 @@ export async function createBooking(req, res) {
 
     let paymentTransaction = null;
     if (requiresUpfrontPayment) {
-      const orderCode = generatePaymentOrderCode();
-      const gatewayCharge = await createGatewayCharge({
-        orderCode,
-        amountIdr: feeCalc.fee_amount,
-        customer: {
-          name: data.patient_name,
-          phone: data.patient_phone,
-          email: req.user?.email
-        },
-        itemName: `Biaya Reservasi ${selectedSvc?.title || provider.name}`.trim(),
-        config: feeConfig
+      const { txData, txErr } = await createPendingBookingPaymentTx(req.db, {
+        booking: data,
+        providerName: provider.name,
+        serviceTitle: selectedSvc?.title,
+        user: req.user,
+        feeConfig,
+        feeCalc,
+        skipUniqueCode: useWalletNow
       });
-
-      const { data: txData, error: txErr } = await req.db
-        .from('platform_payment_transactions')
-        .insert({
-          order_code: orderCode,
-          booking_id: data.id,
-          provider_id,
-          patient_user_id: req.user.id,
-          amount_idr: feeCalc.fee_amount,
-          fee_breakdown: feeCalc,
-          ...gatewayCharge,
-          status: 'pending'
-        })
-        .select()
-        .single();
 
       if (txErr) {
         if (txErr.message && txErr.message.includes('platform_payment_transactions')) {
@@ -478,36 +524,18 @@ export async function getBookingPayment(req, res) {
       .maybeSingle();
 
     if (!tx && booking.platform_fee_amount > 0 && booking.status === 'awaiting_payment') {
-      const orderCode = generatePaymentOrderCode();
-      const gatewayCharge = await createGatewayCharge({
-        orderCode,
-        amountIdr: booking.platform_fee_amount,
-        customer: {
-          name: booking.patient_name,
-          phone: booking.patient_phone,
-          email: req.user?.email
-        },
-        itemName: `Biaya Reservasi ${booking.services?.title || booking.providers?.name || 'Klinik'}`.trim(),
-        config: feeConfig
+      const { txData: createdTx, txErr: createErr } = await createPendingBookingPaymentTx(req.db, {
+        booking,
+        providerName: booking.providers?.name,
+        serviceTitle: booking.services?.title,
+        user: req.user,
+        feeConfig,
+        feeCalc: {
+          basis_amount: booking.estimated_service_price || 0,
+          fee_rate: booking.platform_fee_rate || 0,
+          fee_amount: booking.platform_fee_amount
+        }
       });
-      const { data: createdTx, error: createErr } = await req.db
-        .from('platform_payment_transactions')
-        .insert({
-          order_code: orderCode,
-          booking_id: booking.id,
-          provider_id: booking.provider_id,
-          patient_user_id: req.user.id,
-          amount_idr: booking.platform_fee_amount,
-          fee_breakdown: {
-            basis_amount: booking.estimated_service_price || 0,
-            fee_rate: booking.platform_fee_rate || 0,
-            fee_amount: booking.platform_fee_amount
-          },
-          ...gatewayCharge,
-          status: 'pending'
-        })
-        .select()
-        .single();
       if (createErr) throw createErr;
       tx = createdTx;
     }
@@ -632,7 +660,10 @@ export async function confirmBookingPayment(req, res) {
       return res.status(400).json({
         success: false,
         redirect_url: tx.gateway_payment_url,
-        message: 'Pembayaran harus diselesaikan melalui halaman Payment Gateway resmi (menunggu webhook konfirmasi).'
+        message:
+          tx.gateway_name === 'qris_listener'
+            ? 'Silakan selesaikan transfer QRIS / DANA sesuai nominal pas berkode unik. Status akan otomatis lunas setelah notifikasi masuk terdeteksi.'
+            : 'Pembayaran harus diselesaikan melalui halaman Payment Gateway resmi (menunggu webhook konfirmasi).'
       });
     }
 

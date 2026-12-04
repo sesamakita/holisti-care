@@ -2,6 +2,7 @@ import { createNotification } from '../services/notificationService.js';
 import {
   loadBookingFeeConfig,
   generateWalletTopupCode,
+  allocateUniquePaymentAmount,
   createGatewayCharge
 } from '../services/paymentGatewayService.js';
 
@@ -104,7 +105,7 @@ export async function getMyWallet(req, res) {
 export async function createWalletTopupOrder(req, res) {
   try {
     const userId = req.user.id;
-    const { amount_idr, payment_channel = 'qris', payment_proof_note } = req.body || {};
+    const { amount_idr, payment_channel = 'qris_dana', payment_proof_note } = req.body || {};
     const parsedAmount = parseInt(amount_idr, 10) || 0;
 
     if (parsedAmount < WALLET_POLICY.min_topup_idr || parsedAmount > WALLET_POLICY.max_topup_idr) {
@@ -116,35 +117,58 @@ export async function createWalletTopupOrder(req, res) {
 
     const feeConfig = await loadBookingFeeConfig(req.db);
     const orderCode = generateWalletTopupCode();
+    const useUnique = feeConfig.payment_gateway_provider === 'qris_listener';
+    const allocated = useUnique
+      ? await allocateUniquePaymentAmount(req.db, parsedAmount)
+      : { baseAmount: parsedAmount, uniqueCode: 0, expectedAmount: parsedAmount };
+
     const gatewayCharge = await createGatewayCharge({
       orderCode,
-      amountIdr: parsedAmount,
+      amountIdr: allocated.expectedAmount,
+      uniqueCode: allocated.uniqueCode,
+      preferredChannel: payment_channel,
       customer: {
         name: req.profile?.full_name || 'Pengguna HolistiCare',
         phone: req.profile?.phone || undefined,
         email: req.user?.email || undefined
       },
-      itemName: `Top-Up Saldo HolistiCare Rp ${parsedAmount.toLocaleString('id-ID')}`,
+      itemName: `Top-Up Saldo HolistiCare Rp ${allocated.expectedAmount.toLocaleString('id-ID')}`,
       config: feeConfig
     });
 
     const safeChannel = gatewayCharge.gateway_name === 'manual_ready'
-      ? (['qris', 'transfer', 'va'].includes(payment_channel) ? payment_channel : 'qris')
+      ? (['qris', 'transfer', 'va', 'dana', 'qris_dana'].includes(payment_channel) ? payment_channel : 'qris')
       : gatewayCharge.payment_channel;
 
-    const { data, error } = await req.db
+    const insertPayload = {
+      order_code: orderCode,
+      user_id: userId,
+      amount_idr: allocated.expectedAmount,
+      base_amount_idr: allocated.baseAmount,
+      unique_code: allocated.uniqueCode,
+      expected_amount_idr: allocated.expectedAmount,
+      ...gatewayCharge,
+      payment_channel: safeChannel,
+      payment_proof_note: payment_proof_note?.trim() || null,
+      status: 'pending'
+    };
+
+    let { data, error } = await req.db
       .from('wallet_topup_orders')
-      .insert({
-        order_code: orderCode,
-        user_id: userId,
-        amount_idr: parsedAmount,
-        ...gatewayCharge,
-        payment_channel: safeChannel,
-        payment_proof_note: payment_proof_note?.trim() || null,
-        status: 'pending'
-      })
+      .insert(insertPayload)
       .select()
       .single();
+
+    if (error && (error.message?.includes('expected_amount_idr') || error.message?.includes('base_amount_idr'))) {
+      const { base_amount_idr, unique_code, expected_amount_idr, ...legacyPayload } = insertPayload;
+      const retry = await req.db
+        .from('wallet_topup_orders')
+        .insert(legacyPayload)
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       if (isMissingWalletSchemaError(error)) {
@@ -158,11 +182,49 @@ export async function createWalletTopupOrder(req, res) {
 
     return res.json({
       success: true,
-      order: data,
+      order: {
+        ...data,
+        base_amount_idr: data.base_amount_idr ?? allocated.baseAmount,
+        unique_code: data.unique_code ?? allocated.uniqueCode,
+        expected_amount_idr: data.expected_amount_idr ?? allocated.expectedAmount
+      },
       gatewayConfig: feeConfig
     });
   } catch (err) {
     console.error('createWalletTopupOrder error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function getMyTopupOrderStatus(req, res) {
+  try {
+    const { id } = req.params;
+    const [orderRes, walletRes] = await Promise.all([
+      req.db
+        .from('wallet_topup_orders')
+        .select('*')
+        .eq('id', id)
+        .eq('user_id', req.user.id)
+        .maybeSingle(),
+      req.db
+        .from('user_wallets')
+        .select('balance_idr')
+        .eq('user_id', req.user.id)
+        .maybeSingle()
+    ]);
+
+    if (orderRes.error) throw orderRes.error;
+    if (!orderRes.data) {
+      return res.status(404).json({ success: false, message: 'Order top-up tidak ditemukan.' });
+    }
+
+    return res.json({
+      success: true,
+      order: orderRes.data,
+      wallet_balance_idr: Number(walletRes.data?.balance_idr || 0)
+    });
+  } catch (err) {
+    console.error('getMyTopupOrderStatus error:', err);
     return res.status(500).json({ success: false, message: err.message });
   }
 }

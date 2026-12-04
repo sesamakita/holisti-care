@@ -16,10 +16,12 @@ import {
 import {
   apiGetMyWallet,
   apiCreateWalletTopup,
+  apiGetWalletTopupStatus,
   apiCancelWalletTopup
 } from '../services/api';
 import { formatRupiah } from '../utils/holisticareHelpers';
 import { useUiDialog } from './UiDialogProvider';
+import QrisDanaPaymentPanel from './QrisDanaPaymentPanel';
 
 const TX_TYPE_LABELS = {
   topup: 'Top-Up Saldo',
@@ -34,10 +36,11 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [amountInput, setAmountInput] = useState(50000);
-  const [paymentChannel, setPaymentChannel] = useState('qris');
+  const [paymentChannel, setPaymentChannel] = useState('qris_dana');
   const [proofNote, setProofNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [latestOrder, setLatestOrder] = useState(null);
+  const [checkingOrder, setCheckingOrder] = useState(false);
   const onWalletUpdatedRef = useRef(onWalletUpdated);
   onWalletUpdatedRef.current = onWalletUpdated;
 
@@ -115,6 +118,29 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
       await loadWallet();
     } catch (err) {
       uiAlert(err.message);
+    }
+  };
+
+  const handleCheckLatestTopupStatus = async (silent = false) => {
+    if (!latestOrder?.id) return;
+    if (!silent) setCheckingOrder(true);
+    try {
+      const res = await apiGetWalletTopupStatus(latestOrder.id);
+      if (res?.order) {
+        setLatestOrder(res.order);
+        if (res.order.status === 'paid') {
+          await loadWallet();
+          if (!silent) {
+            uiAlert(`Pembayaran top-up ${res.order.order_code} (${formatRupiah(res.order.amount_idr)}) terdeteksi lunas! Saldo HolistiCare Anda telah bertambah.`);
+          }
+        } else if (!silent) {
+          uiAlert(`Status ${res.order.order_code}: masih menunggu mutasi masuk. Pastikan nominal transfer tepat hingga 3 digit kode unik.`);
+        }
+      }
+    } catch (err) {
+      if (!silent) uiAlert(err.message);
+    } finally {
+      if (!silent) setCheckingOrder(false);
     }
   };
 
@@ -237,8 +263,8 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
                 onChange={(e) => setPaymentChannel(e.target.value)}
                 className="w-full px-3 py-2.5 text-sm border border-slate-300 bg-white focus:outline-none focus:border-emerald-700"
               >
-                <option value="qris">QRIS HolistiCare</option>
-                <option value="transfer">Transfer Bank / VA</option>
+                <option value="qris_dana">QRIS Dn Apps (Semua Bank/E-Wallet)</option>
+                <option value="dana">Transfer Langsung DANA</option>
               </select>
             </div>
           </div>
@@ -266,40 +292,59 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
           </button>
 
           {latestOrder && (
-            <div className="p-3.5 bg-emerald-50 border border-emerald-300 text-xs space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-extrabold uppercase tracking-wider text-emerald-900">
-                  Order Top-Up Dibuat
-                </span>
-                <span className="font-mono font-bold text-slate-800">{latestOrder.order_code}</span>
-              </div>
-              <p className="text-slate-700">
-                Nominal: <strong className="font-mono">{formatRupiah(latestOrder.amount_idr)}</strong> • Gateway:{' '}
-                <strong className="uppercase">{latestOrder.gateway_name}</strong>
-              </p>
-              {latestOrder.gateway_qr_string && (
-                <div className="p-2 bg-white border border-dashed border-emerald-400 font-mono text-[11px] text-slate-800 break-all flex items-center gap-2">
-                  <QrCode className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <span>REF QRIS: {latestOrder.gateway_qr_string}</span>
+            latestOrder.status === 'pending' && latestOrder.gateway_name === 'qris_listener' ? (
+              <div className="space-y-2 pt-1">
+                <div className="flex items-center justify-between text-[11px] font-mono text-slate-600">
+                  <span>Order: <strong>{latestOrder.order_code}</strong></span>
+                  <span className="px-2 py-0.5 bg-amber-50 border border-amber-300 text-amber-800 font-bold uppercase text-[10px]">
+                    Menunggu Transfer
+                  </span>
                 </div>
-              )}
-              {latestOrder.gateway_payment_url ? (
-                <a
-                  href={latestOrder.gateway_payment_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="w-full py-2.5 px-3 bg-slate-900 hover:bg-emerald-800 text-white text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5"
-                >
-                  <CreditCard className="w-3.5 h-3.5" />
-                  <span>Lanjut Bayar di {latestOrder.gateway_name}</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              ) : (
-                <p className="text-[11px] text-emerald-900">
-                  Silakan selesaikan pembayaran menggunakan kode referensi di atas. Saldo otomatis bertambah setelah verifikasi Admin / Webhook.
+                <QrisDanaPaymentPanel
+                  transaction={latestOrder}
+                  config={gatewayConfig}
+                  onCheckStatus={handleCheckLatestTopupStatus}
+                  checkingStatus={checkingOrder}
+                />
+              </div>
+            ) : (
+              <div className="p-3.5 bg-emerald-50 border border-emerald-300 text-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold uppercase tracking-wider text-emerald-900">
+                    {latestOrder.status === 'paid' ? 'Order Top-Up Lunas!' : 'Order Top-Up Dibuat'}
+                  </span>
+                  <span className="font-mono font-bold text-slate-800">{latestOrder.order_code}</span>
+                </div>
+                <p className="text-slate-700">
+                  Nominal: <strong className="font-mono">{formatRupiah(latestOrder.amount_idr)}</strong> • Gateway:{' '}
+                  <strong className="uppercase">{latestOrder.gateway_name}</strong>
                 </p>
-              )}
-            </div>
+                {latestOrder.gateway_qr_string && (
+                  <div className="p-2 bg-white border border-dashed border-emerald-400 font-mono text-[11px] text-slate-800 break-all flex items-center gap-2">
+                    <QrCode className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>REF QRIS: {latestOrder.gateway_qr_string}</span>
+                  </div>
+                )}
+                {latestOrder.gateway_payment_url ? (
+                  <a
+                    href={latestOrder.gateway_payment_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full py-2.5 px-3 bg-slate-900 hover:bg-emerald-800 text-white text-[11px] font-bold uppercase tracking-wider flex items-center justify-center gap-1.5"
+                  >
+                    <CreditCard className="w-3.5 h-3.5" />
+                    <span>Lanjut Bayar di {latestOrder.gateway_name}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                ) : (
+                  <p className="text-[11px] text-emerald-900">
+                    {latestOrder.status === 'paid'
+                      ? 'Saldo HolistiCare Anda telah dikreditkan penuh.'
+                      : 'Silakan selesaikan pembayaran menggunakan kode referensi di atas. Saldo otomatis bertambah setelah verifikasi Admin / Webhook.'}
+                  </p>
+                )}
+              </div>
+            )
           )}
         </form>
 
@@ -348,6 +393,16 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
                       )}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
+                      {ord.status === 'pending' && ord.gateway_name === 'qris_listener' && (
+                        <button
+                          type="button"
+                          onClick={() => setLatestOrder(ord)}
+                          className="px-2.5 py-1 bg-slate-900 hover:bg-emerald-700 text-white text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <QrCode className="w-3 h-3" />
+                          <span>Lihat QRIS / DANA</span>
+                        </button>
+                      )}
                       {ord.status === 'pending' && ord.gateway_payment_url && (
                         <a
                           href={ord.gateway_payment_url}

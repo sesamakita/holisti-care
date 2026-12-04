@@ -463,6 +463,10 @@ export async function apiCancelWalletTopup(id) {
   });
 }
 
+export async function apiGetWalletTopupStatus(id) {
+  return requestJson(`${WALLET_BASE}/topup/${id}/status`);
+}
+
 export async function apiAdminProcessWalletTopup(id, payload) {
   return requestJson(`${PLATFORM_BASE}/admin/wallet-topups/${id}`, {
     method: 'PATCH',

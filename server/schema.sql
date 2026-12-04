@@ -303,9 +303,12 @@ VALUES (
     "max_fee_idr": 25000,
     "flat_fallback_idr": 5000,
     "charge_homecare_transport": true,
-    "payment_gateway_provider": "manual_ready",
-    "payment_expiry_minutes": 60,
-    "payment_instructions": "Selesaikan biaya layanan reservasi platform melalui QRIS / Virtual Account agar jadwal Anda langsung diteruskan ke antrean klinik."
+    "payment_gateway_provider": "qris_listener",
+    "payment_expiry_minutes": 30,
+    "dana_number": "082196929193",
+    "dana_account_name": "Deni Indrayana",
+    "qris_image_url": "/qris_dnapps.jpeg",
+    "payment_instructions": "Pindai QRIS Resmi Dn Apps atau transfer ke DANA 0821-9692-9193 a.n. Deni Indrayana tepat sesuai nominal berkode unik 3 digit agar sistem otomatis memverifikasi pembayaran Anda."
   }'::jsonb
 )
 ON CONFLICT (key) DO NOTHING;
@@ -376,8 +379,11 @@ CREATE TABLE IF NOT EXISTS public.platform_payment_transactions (
     provider_id UUID REFERENCES public.providers(id) ON DELETE SET NULL,
     patient_user_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
     amount_idr INTEGER NOT NULL CHECK (amount_idr >= 0),
+    base_amount_idr INTEGER,
+    unique_code INTEGER NOT NULL DEFAULT 0,
+    expected_amount_idr INTEGER,
     fee_breakdown JSONB DEFAULT '{}'::jsonb,
-    gateway_name TEXT NOT NULL DEFAULT 'manual_ready' CHECK (gateway_name IN ('manual_ready', 'midtrans', 'xendit')),
+    gateway_name TEXT NOT NULL DEFAULT 'qris_listener' CHECK (gateway_name IN ('qris_listener', 'manual_ready', 'midtrans', 'xendit')),
     payment_channel TEXT DEFAULT 'qris',
     gateway_transaction_id TEXT,
     gateway_payment_url TEXT,
@@ -846,7 +852,10 @@ CREATE TABLE IF NOT EXISTS public.wallet_topup_orders (
     order_code TEXT UNIQUE NOT NULL,
     user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
     amount_idr INTEGER NOT NULL CHECK (amount_idr > 0),
-    gateway_name TEXT NOT NULL DEFAULT 'manual_ready' CHECK (gateway_name IN ('manual_ready', 'midtrans', 'xendit')),
+    base_amount_idr INTEGER,
+    unique_code INTEGER NOT NULL DEFAULT 0,
+    expected_amount_idr INTEGER,
+    gateway_name TEXT NOT NULL DEFAULT 'qris_listener' CHECK (gateway_name IN ('qris_listener', 'manual_ready', 'midtrans', 'xendit')),
     payment_channel TEXT DEFAULT 'qris',
     gateway_transaction_id TEXT,
     gateway_payment_url TEXT,
@@ -1464,3 +1473,293 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.admin_adjust_user_wallet(UUID, TEXT, INTEGER, TEXT) TO authenticated;
+
+-- 8H. Migrasi Idempoten QRIS Listener DANA & Kode Unik 3 Digit
+ALTER TABLE public.platform_payment_transactions ADD COLUMN IF NOT EXISTS base_amount_idr INTEGER;
+ALTER TABLE public.platform_payment_transactions ADD COLUMN IF NOT EXISTS unique_code INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.platform_payment_transactions ADD COLUMN IF NOT EXISTS expected_amount_idr INTEGER;
+
+ALTER TABLE public.wallet_topup_orders ADD COLUMN IF NOT EXISTS base_amount_idr INTEGER;
+ALTER TABLE public.wallet_topup_orders ADD COLUMN IF NOT EXISTS unique_code INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE public.wallet_topup_orders ADD COLUMN IF NOT EXISTS expected_amount_idr INTEGER;
+
+-- Perbarui check constraint gateway_name agar mendukung 'qris_listener' pada tabel yang sudah ada
+DO $$
+DECLARE
+  v_con TEXT;
+BEGIN
+  FOR v_con IN
+    SELECT conname FROM pg_constraint
+    WHERE conrelid = 'public.platform_payment_transactions'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%gateway_name%'
+  LOOP
+    EXECUTE 'ALTER TABLE public.platform_payment_transactions DROP CONSTRAINT IF EXISTS ' || quote_ident(v_con);
+  END LOOP;
+
+  FOR v_con IN
+    SELECT conname FROM pg_constraint
+    WHERE conrelid = 'public.wallet_topup_orders'::regclass
+      AND contype = 'c'
+      AND pg_get_constraintdef(oid) ILIKE '%gateway_name%'
+  LOOP
+    EXECUTE 'ALTER TABLE public.wallet_topup_orders DROP CONSTRAINT IF EXISTS ' || quote_ident(v_con);
+  END LOOP;
+END $$;
+
+ALTER TABLE public.platform_payment_transactions
+  ADD CONSTRAINT platform_payment_transactions_gateway_name_check
+  CHECK (gateway_name IN ('qris_listener', 'manual_ready', 'midtrans', 'xendit'));
+
+ALTER TABLE public.wallet_topup_orders
+  ADD CONSTRAINT wallet_topup_orders_gateway_name_check
+  CHECK (gateway_name IN ('qris_listener', 'manual_ready', 'midtrans', 'xendit'));
+
+CREATE INDEX IF NOT EXISTS idx_payment_tx_pending_expected
+  ON public.platform_payment_transactions (status, expected_amount_idr)
+  WHERE status = 'pending';
+
+CREATE INDEX IF NOT EXISTS idx_wallet_topup_pending_expected
+  ON public.wallet_topup_orders (status, expected_amount_idr)
+  WHERE status = 'pending';
+
+-- Isi default DANA / QRIS Listener pada konfigurasi platform yang sebelumnya memakai manual_ready
+UPDATE public.platform_settings
+SET value = jsonb_build_object(
+      'dana_number', COALESCE(value->>'dana_number', '082196929193'),
+      'dana_account_name', COALESCE(value->>'dana_account_name', 'Deni Indrayana'),
+      'qris_image_url', COALESCE(value->>'qris_image_url', '/qris_dnapps.jpeg'),
+      'payment_gateway_provider', CASE
+        WHEN COALESCE(value->>'payment_gateway_provider', 'manual_ready') = 'manual_ready' THEN 'qris_listener'
+        ELSE value->>'payment_gateway_provider'
+      END,
+      'payment_expiry_minutes', CASE
+        WHEN COALESCE((value->>'payment_expiry_minutes')::integer, 60) = 60 THEN 30
+        ELSE COALESCE((value->>'payment_expiry_minutes')::integer, 30)
+      END
+    ) || (value - 'payment_gateway_provider' - 'payment_expiry_minutes' - 'dana_number' - 'dana_account_name' - 'qris_image_url'),
+    updated_at = timezone('utc'::text, now())
+WHERE key = 'booking_fee_config';
+
+-- Sinkronkan pay_booking_with_wallet & refund_booking_to_wallet dengan nominal transfer/bayar sebenarnya
+CREATE OR REPLACE FUNCTION public.pay_booking_with_wallet(p_booking_id UUID)
+RETURNS JSONB AS $$
+DECLARE
+  v_uid UUID;
+  v_booking public.bookings%ROWTYPE;
+  v_amount INTEGER;
+  v_balance_before BIGINT;
+  v_balance_after BIGINT;
+  v_tx_id UUID;
+  v_idemp TEXT := 'BOOKING_PAY:' || p_booking_id::TEXT;
+BEGIN
+  v_uid := auth.uid();
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHORIZED';
+  END IF;
+
+  SELECT * INTO v_booking
+  FROM public.bookings
+  WHERE id = p_booking_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'BOOKING_NOT_FOUND';
+  END IF;
+
+  IF v_booking.patient_user_id IS DISTINCT FROM v_uid AND NOT public.is_platform_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+
+  IF v_booking.platform_fee_status = 'paid' THEN
+    SELECT balance_idr INTO v_balance_after FROM public.user_wallets WHERE user_id = v_booking.patient_user_id;
+    RETURN jsonb_build_object(
+      'already_paid', true,
+      'amount_idr', COALESCE(v_booking.platform_fee_amount, 0),
+      'balance_after', COALESCE(v_balance_after, 0)
+    );
+  END IF;
+
+  v_amount := COALESCE(v_booking.platform_fee_amount, 0);
+  IF v_amount <= 0 THEN
+    RAISE EXCEPTION 'NO_PAYMENT_REQUIRED';
+  END IF;
+
+  INSERT INTO public.user_wallets (user_id, balance_idr)
+  VALUES (v_booking.patient_user_id, 0)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  SELECT balance_idr INTO v_balance_before
+  FROM public.user_wallets
+  WHERE user_id = v_booking.patient_user_id
+  FOR UPDATE;
+
+  IF v_balance_before < v_amount THEN
+    RAISE EXCEPTION 'INSUFFICIENT_WALLET_BALANCE';
+  END IF;
+
+  v_balance_after := v_balance_before - v_amount;
+
+  UPDATE public.user_wallets
+  SET balance_idr = v_balance_after,
+      total_spent_idr = total_spent_idr + v_amount,
+      updated_at = timezone('utc'::text, now())
+  WHERE user_id = v_booking.patient_user_id;
+
+  INSERT INTO public.wallet_transactions (
+    user_id, tx_type, direction, amount_idr, balance_before, balance_after,
+    reference_code, reference_id, idempotency_key, description
+  )
+  VALUES (
+    v_booking.patient_user_id,
+    'booking_payment',
+    'debit',
+    v_amount,
+    v_balance_before,
+    v_balance_after,
+    NULL,
+    p_booking_id::TEXT,
+    v_idemp,
+    'Pembayaran biaya reservasi booking #' || LEFT(p_booking_id::TEXT, 8)
+  )
+  RETURNING id INTO v_tx_id;
+
+  UPDATE public.bookings
+  SET status = CASE WHEN status = 'awaiting_payment' THEN 'pending' ELSE status END,
+      platform_fee_status = 'paid',
+      platform_fee_paid_at = timezone('utc'::text, now()),
+      updated_at = timezone('utc'::text, now())
+  WHERE id = p_booking_id;
+
+  UPDATE public.platform_payment_transactions
+  SET status = 'paid',
+      amount_idr = v_amount,
+      payment_channel = 'wallet',
+      paid_at = timezone('utc'::text, now()),
+      updated_at = timezone('utc'::text, now())
+  WHERE booking_id = p_booking_id
+    AND status = 'pending';
+
+  RETURN jsonb_build_object(
+    'already_paid', false,
+    'tx_id', v_tx_id,
+    'amount_idr', v_amount,
+    'balance_before', v_balance_before,
+    'balance_after', v_balance_after
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+CREATE OR REPLACE FUNCTION public.refund_booking_to_wallet(
+  p_booking_id UUID,
+  p_reason TEXT DEFAULT 'Booking dibatalkan oleh penyedia layanan.'
+)
+RETURNS JSONB AS $$
+DECLARE
+  v_uid UUID;
+  v_booking public.bookings%ROWTYPE;
+  v_owner_id UUID;
+  v_paid_tx_amount INTEGER;
+  v_amount INTEGER;
+  v_balance_before BIGINT;
+  v_balance_after BIGINT;
+  v_existing_tx UUID;
+  v_idemp TEXT := 'BOOKING_REFUND:' || p_booking_id::TEXT;
+BEGIN
+  v_uid := auth.uid();
+  IF v_uid IS NULL AND COALESCE(current_setting('request.jwt.claim.role', true), '') <> 'service_role' THEN
+    RAISE EXCEPTION 'UNAUTHORIZED';
+  END IF;
+
+  SELECT * INTO v_booking
+  FROM public.bookings
+  WHERE id = p_booking_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'BOOKING_NOT_FOUND';
+  END IF;
+
+  SELECT owner_id INTO v_owner_id FROM public.providers WHERE id = v_booking.provider_id;
+  IF v_uid IS NOT NULL
+     AND v_uid IS DISTINCT FROM v_owner_id
+     AND NOT public.is_platform_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+
+  SELECT id INTO v_existing_tx FROM public.wallet_transactions WHERE idempotency_key = v_idemp;
+  IF v_existing_tx IS NOT NULL THEN
+    SELECT balance_idr INTO v_balance_after FROM public.user_wallets WHERE user_id = v_booking.patient_user_id;
+    RETURN jsonb_build_object('already_refunded', true, 'balance_after', COALESCE(v_balance_after, 0));
+  END IF;
+
+  SELECT amount_idr INTO v_paid_tx_amount
+  FROM public.platform_payment_transactions
+  WHERE booking_id = p_booking_id AND status = 'paid'
+  ORDER BY created_at DESC
+  LIMIT 1;
+
+  v_amount := COALESCE(v_paid_tx_amount, v_booking.platform_fee_amount, 0);
+  IF v_booking.patient_user_id IS NULL OR v_amount <= 0 THEN
+    RETURN jsonb_build_object('refunded', false, 'reason', 'NO_REFUNDABLE_AMOUNT');
+  END IF;
+
+  IF v_booking.platform_fee_status NOT IN ('paid', 'refunded') THEN
+    RETURN jsonb_build_object('refunded', false, 'reason', 'NOT_PAID');
+  END IF;
+
+  INSERT INTO public.user_wallets (user_id, balance_idr)
+  VALUES (v_booking.patient_user_id, 0)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  SELECT balance_idr INTO v_balance_before
+  FROM public.user_wallets
+  WHERE user_id = v_booking.patient_user_id
+  FOR UPDATE;
+
+  v_balance_after := v_balance_before + v_amount;
+
+  UPDATE public.user_wallets
+  SET balance_idr = v_balance_after,
+      total_refunded_idr = total_refunded_idr + v_amount,
+      updated_at = timezone('utc'::text, now())
+  WHERE user_id = v_booking.patient_user_id;
+
+  INSERT INTO public.wallet_transactions (
+    user_id, tx_type, direction, amount_idr, balance_before, balance_after,
+    reference_code, reference_id, idempotency_key, description
+  )
+  VALUES (
+    v_booking.patient_user_id,
+    'booking_refund',
+    'credit',
+    v_amount,
+    v_balance_before,
+    v_balance_after,
+    NULL,
+    p_booking_id::TEXT,
+    v_idemp,
+    'Refund otomatis ke Saldo HolistiCare: ' || COALESCE(NULLIF(TRIM(p_reason), ''), 'Booking dibatalkan')
+  );
+
+  UPDATE public.bookings
+  SET platform_fee_status = 'refunded',
+      updated_at = timezone('utc'::text, now())
+  WHERE id = p_booking_id;
+
+  UPDATE public.platform_payment_transactions
+  SET status = 'refunded',
+      refunded_at = timezone('utc'::text, now()),
+      refund_reason = COALESCE(NULLIF(TRIM(p_reason), ''), 'Booking dibatalkan'),
+      updated_at = timezone('utc'::text, now())
+  WHERE booking_id = p_booking_id
+    AND status = 'paid';
+
+  RETURN jsonb_build_object(
+    'refunded', true,
+    'amount_idr', v_amount,
+    'balance_before', v_balance_before,
+    'balance_after', v_balance_after
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;

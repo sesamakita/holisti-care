@@ -37,6 +37,7 @@ import { BOOKING_STATUS_META, PROVIDER_KIND_MAP, formatRupiah } from '../utils/h
 import RegionSelector from './RegionSelector';
 import { useUiDialog } from './UiDialogProvider';
 import WalletSection from './WalletSection';
+import QrisDanaPaymentPanel from './QrisDanaPaymentPanel';
 
 export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNotifications }) {
   const { uiAlert } = useUiDialog();
@@ -67,6 +68,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
   const [paymentModal, setPaymentModal] = useState(null);
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [confirmingPayment, setConfirmingPayment] = useState(false);
+  const [checkingPaymentStatus, setCheckingPaymentStatus] = useState(false);
 
   // Profil & Data Kesehatan Pasien
   const [profileForm, setProfileForm] = useState({
@@ -209,6 +211,41 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
       uiAlert(err.message);
     } finally {
       setConfirmingPayment(false);
+    }
+  };
+
+  const handleCheckModalPaymentStatus = async (silent = false) => {
+    if (!paymentModal?.booking?.id) return;
+    if (!silent) setCheckingPaymentStatus(true);
+    try {
+      const res = await apiGetBookingPayment(paymentModal.booking.id);
+      const nextBal = Number(res.wallet_balance_idr ?? walletBalance ?? 0);
+      setWalletBalance(nextBal);
+      if (res.booking && res.booking.status !== 'awaiting_payment') {
+        setPaymentModal(null);
+        showToast('Pembayaran QRIS / DANA terdeteksi lunas! Booking diteruskan ke klinik.');
+        loadBookings();
+        if (onRefreshNotifications) onRefreshNotifications();
+      } else {
+        setPaymentModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                booking: res.booking || prev.booking,
+                transaction: res.payment_transaction || prev.transaction,
+                config: res.booking_fee_config || prev.config,
+                walletBalanceIdr: nextBal
+              }
+            : null
+        );
+        if (!silent) {
+          uiAlert('Pembayaran belum masuk. Pastikan nominal transfer tepat hingga 3 digit kode unik.');
+        }
+      }
+    } catch (err) {
+      if (!silent) uiAlert(err.message);
+    } finally {
+      if (!silent) setCheckingPaymentStatus(false);
     }
   };
 
@@ -1209,7 +1246,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
               {paymentLoading ? (
                 <div className="py-10 flex flex-col items-center gap-2 text-slate-500">
                   <Loader2 className="w-6 h-6 animate-spin text-emerald-700" />
@@ -1238,17 +1275,20 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                   </p>
 
                   {(() => {
-                    const feeAmount = Number(
-                      paymentModal.transaction?.amount_idr || paymentModal.booking?.platform_fee_amount || 0
+                    const walletFeeAmount = Number(
+                      paymentModal.booking?.platform_fee_amount ||
+                        paymentModal.transaction?.base_amount_idr ||
+                        paymentModal.transaction?.amount_idr ||
+                        0
                     );
                     const bal = Number(paymentModal.walletBalanceIdr ?? walletBalance ?? 0);
-                    const canPayWallet = feeAmount > 0 && bal >= feeAmount;
+                    const canPayWallet = walletFeeAmount > 0 && bal >= walletFeeAmount;
                     return (
                       <div className="p-3 bg-slate-50 border border-slate-300 space-y-2">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-bold text-slate-800 flex items-center gap-1.5">
                             <Wallet className="w-3.5 h-3.5 text-emerald-700" />
-                            <span>Saldo HolistiCare Anda</span>
+                            <span>Saldo HolistiCare ({formatRupiah(walletFeeAmount)})</span>
                           </span>
                           <span className="font-mono font-extrabold text-emerald-800">
                             {formatRupiah(bal)}
@@ -1267,7 +1307,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                           </button>
                         ) : (
                           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                            <span>Saldo belum cukup ({formatRupiah(bal)} &lt; {formatRupiah(feeAmount)}).</span>
+                            <span>Saldo belum cukup ({formatRupiah(bal)} &lt; {formatRupiah(walletFeeAmount)}).</span>
                             <button
                               type="button"
                               onClick={() => {
@@ -1284,13 +1324,20 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                     );
                   })()}
 
-                  {paymentModal.transaction?.gateway_qr_string && (
+                  {paymentModal.transaction?.gateway_qr_string && paymentModal.transaction?.gateway_name !== 'qris_listener' && (
                     <div className="p-2.5 bg-slate-50 border border-dashed border-slate-400 font-mono text-[11px] text-slate-700 break-all">
                       REF QRIS: {paymentModal.transaction.gateway_qr_string}
                     </div>
                   )}
 
-                  {paymentModal.transaction?.gateway_payment_url ? (
+                  {paymentModal.transaction?.gateway_name === 'qris_listener' ? (
+                    <QrisDanaPaymentPanel
+                      transaction={paymentModal.transaction}
+                      config={paymentModal.config || {}}
+                      onCheckStatus={handleCheckModalPaymentStatus}
+                      checkingStatus={checkingPaymentStatus}
+                    />
+                  ) : paymentModal.transaction?.gateway_payment_url ? (
                     <a
                       href={paymentModal.transaction.gateway_payment_url}
                       target="_blank"

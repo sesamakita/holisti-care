@@ -9,10 +9,13 @@ export const DEFAULT_BOOKING_FEE_CONFIG = {
   max_fee_idr: 25000,
   flat_fallback_idr: 5000,
   charge_homecare_transport: true,
-  payment_gateway_provider: 'manual_ready',
-  payment_expiry_minutes: 60,
+  payment_gateway_provider: 'qris_listener',
+  payment_expiry_minutes: 30,
+  dana_number: '082196929193',
+  dana_account_name: 'Deni Indrayana',
+  qris_image_url: '/qris_dnapps.jpeg',
   payment_instructions:
-    'Selesaikan biaya layanan reservasi platform melalui QRIS / Virtual Account agar jadwal Anda langsung diteruskan ke antrean klinik.'
+    'Pindai QRIS Resmi Dn Apps atau transfer ke DANA 0821-9692-9193 a.n. Deni Indrayana tepat sesuai nominal berkode unik 3 digit agar sistem otomatis memverifikasi pembayaran Anda.'
 };
 
 export function sanitizeBookingFeeConfig(raw = {}) {
@@ -21,10 +24,13 @@ export function sanitizeBookingFeeConfig(raw = {}) {
   const rawMax = Math.max(0, parseInt(raw.max_fee_idr ?? DEFAULT_BOOKING_FEE_CONFIG.max_fee_idr, 10) || 0);
   const maxFee = rawMax > 0 && rawMax < minFee ? minFee : rawMax;
   const flatFallback = Math.max(0, parseInt(raw.flat_fallback_idr ?? DEFAULT_BOOKING_FEE_CONFIG.flat_fallback_idr, 10) || 0);
-  const expiryMinutes = Math.min(1440, Math.max(10, parseInt(raw.payment_expiry_minutes ?? DEFAULT_BOOKING_FEE_CONFIG.payment_expiry_minutes, 10) || 60));
-  const gateway = ['manual_ready', 'midtrans', 'xendit'].includes(raw.payment_gateway_provider)
+  const expiryMinutes = Math.min(1440, Math.max(10, parseInt(raw.payment_expiry_minutes ?? DEFAULT_BOOKING_FEE_CONFIG.payment_expiry_minutes, 10) || 30));
+  const gateway = ['qris_listener', 'manual_ready', 'midtrans', 'xendit'].includes(raw.payment_gateway_provider)
     ? raw.payment_gateway_provider
     : DEFAULT_BOOKING_FEE_CONFIG.payment_gateway_provider;
+  const danaNumber = String(raw.dana_number ?? DEFAULT_BOOKING_FEE_CONFIG.dana_number).replace(/[^0-9+]/g, '') || DEFAULT_BOOKING_FEE_CONFIG.dana_number;
+  const danaAccountName = String(raw.dana_account_name || DEFAULT_BOOKING_FEE_CONFIG.dana_account_name).trim();
+  const qrisImageUrl = String(raw.qris_image_url || DEFAULT_BOOKING_FEE_CONFIG.qris_image_url).trim();
 
   return {
     enabled: raw.enabled !== undefined ? Boolean(raw.enabled) : DEFAULT_BOOKING_FEE_CONFIG.enabled,
@@ -38,6 +44,9 @@ export function sanitizeBookingFeeConfig(raw = {}) {
         : DEFAULT_BOOKING_FEE_CONFIG.charge_homecare_transport,
     payment_gateway_provider: gateway,
     payment_expiry_minutes: expiryMinutes,
+    dana_number: danaNumber,
+    dana_account_name: danaAccountName,
+    qris_image_url: qrisImageUrl,
     payment_instructions: String(raw.payment_instructions || DEFAULT_BOOKING_FEE_CONFIG.payment_instructions).trim()
   };
 }
@@ -133,17 +142,135 @@ export function generateWalletTopupCode() {
 }
 
 /**
- * Adapter checkout Payment Gateway (Midtrans Snap, Xendit Invoice, atau Pra-Gateway Manual/Sandbox).
+ * Ekstrak nominal integer Rupiah dari payload webhook Android QRIS Listener atau router VPS.
+ * Aman terhadap format desimal seperti "Rp50.347,00" atau "Rp 180.123".
+ */
+export function parseQrisListenerAmount(body = {}) {
+  const direct = Number(body?.amount ?? body?.nominal ?? 0);
+  if (Number.isFinite(direct) && direct > 0) return Math.round(direct);
+
+  const rawText = String(body?.text || body?.message || body?.notif || body?.title || '');
+  const withoutCents = rawText.replace(/([.,])00\b/g, '');
+  const rpMatch = withoutCents.match(/(?:rp\.?\s*|idr\s*)([\d.,]+)/i);
+  if (rpMatch && rpMatch[1]) {
+    const digits = rpMatch[1].replace(/[.,]/g, '');
+    const parsed = parseInt(digits, 10);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+
+  const standaloneMatch = withoutCents.match(/\b(\d{1,3}(?:[.,]\d{3})+)\b/);
+  if (standaloneMatch && standaloneMatch[1]) {
+    const digits = standaloneMatch[1].replace(/[.,]/g, '');
+    const parsed = parseInt(digits, 10);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+
+  return 0;
+}
+
+/**
+ * Mengalokasikan kode unik 3 digit (101-899) yang belum dipakai order pending aktif
+ * agar nominal transfer QRIS / DANA bisa teridentifikasi otomatis tanpa bentrok.
+ */
+export async function allocateUniquePaymentAmount(db, baseAmountIdr) {
+  const base = Math.max(0, Math.round(Number(baseAmountIdr) || 0));
+  const minExpected = base + 101;
+  const maxExpected = base + 899;
+  const cutoffIso = new Date(Date.now() - 90 * 60 * 1000).toISOString();
+
+  const usedSet = new Set();
+  try {
+    const [topupRes, feeRes] = await Promise.all([
+      db
+        .from('wallet_topup_orders')
+        .select('amount_idr, expected_amount_idr')
+        .eq('status', 'pending')
+        .gte('created_at', cutoffIso)
+        .gte('amount_idr', minExpected)
+        .lte('amount_idr', maxExpected),
+      db
+        .from('platform_payment_transactions')
+        .select('amount_idr, expected_amount_idr')
+        .eq('status', 'pending')
+        .gte('created_at', cutoffIso)
+        .gte('amount_idr', minExpected)
+        .lte('amount_idr', maxExpected)
+    ]);
+
+    (topupRes.data || []).forEach((row) => {
+      usedSet.add(Number(row.expected_amount_idr || row.amount_idr));
+    });
+    (feeRes.data || []).forEach((row) => {
+      usedSet.add(Number(row.expected_amount_idr || row.amount_idr));
+    });
+  } catch {
+    // Tetap aman jika kolom/tabel baru belum dimigrasi
+  }
+
+  let chosenCode = null;
+  for (let i = 0; i < 40; i += 1) {
+    const candidate = 101 + crypto.randomInt(799);
+    if (!usedSet.has(base + candidate)) {
+      chosenCode = candidate;
+      break;
+    }
+  }
+
+  if (chosenCode === null) {
+    for (let code = 101; code <= 899; code += 1) {
+      if (!usedSet.has(base + code)) {
+        chosenCode = code;
+        break;
+      }
+    }
+  }
+
+  if (chosenCode === null) {
+    chosenCode = 101 + crypto.randomInt(799);
+  }
+
+  return {
+    baseAmount: base,
+    uniqueCode: chosenCode,
+    expectedAmount: base + chosenCode
+  };
+}
+
+/**
+ * Adapter checkout Payment Gateway (QRIS Listener DANA, Midtrans Snap, Xendit Invoice, atau Pra-Gateway).
  */
 export async function createGatewayCharge({
   orderCode,
   amountIdr,
+  uniqueCode = 0,
+  preferredChannel = null,
   customer = {},
   itemName = 'Biaya Layanan Booking HolistiCare',
   config = DEFAULT_BOOKING_FEE_CONFIG
 }) {
   const safeCfg = sanitizeBookingFeeConfig(config);
   const expiresAt = new Date(Date.now() + safeCfg.payment_expiry_minutes * 60000).toISOString();
+
+  if (safeCfg.payment_gateway_provider === 'qris_listener') {
+    const channel = ['dana', 'qris', 'qris_dana'].includes(preferredChannel)
+      ? preferredChannel
+      : 'qris_dana';
+    return {
+      gateway_name: 'qris_listener',
+      payment_channel: channel,
+      gateway_transaction_id: `DANA-${orderCode}`,
+      gateway_payment_url: null,
+      gateway_qr_string: `DANA|${safeCfg.dana_number}|IDR|${amountIdr}|${orderCode}`,
+      gateway_raw_payload: {
+        mode: 'qris_listener',
+        dana_number: safeCfg.dana_number,
+        dana_account_name: safeCfg.dana_account_name,
+        qris_image_url: safeCfg.qris_image_url,
+        unique_code: uniqueCode
+      },
+      expires_at: expiresAt
+    };
+  }
 
   if (safeCfg.payment_gateway_provider === 'midtrans') {
     const serverKey = process.env.MIDTRANS_SERVER_KEY;
@@ -267,7 +394,16 @@ export function verifyWebhookSignature({ gateway, headers = {}, body = {} }) {
 
   const fallbackSecret = process.env.PAYMENT_WEBHOOK_SECRET;
   if (!fallbackSecret) return false;
-  return headers['x-webhook-secret'] === fallbackSecret;
+  const rawHeader =
+    headers['x-webhook-secret'] ||
+    String(headers['authorization'] || '').replace(/^Bearer\s+/i, '');
+  const provided = String(rawHeader || '').trim();
+  if (!provided) return false;
+
+  const a = Buffer.from(provided, 'utf8');
+  const b = Buffer.from(String(fallbackSecret).trim(), 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
 }
 
 /**

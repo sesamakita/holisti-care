@@ -1009,12 +1009,13 @@ export default function AdminDashboard() {
                 <div>
                   <label className="block swiss-label mb-1">Mode Payment Gateway</label>
                   <select
-                    value={bookingFeeForm.payment_gateway_provider || 'manual_ready'}
+                    value={bookingFeeForm.payment_gateway_provider || 'qris_listener'}
                     onChange={(e) =>
                       setBookingFeeForm({ ...bookingFeeForm, payment_gateway_provider: e.target.value })
                     }
                     className="w-full px-3 py-2 text-xs border border-slate-300 bg-white"
                   >
+                    <option value="qris_listener">QRIS Listener DANA (Otomatis Kode Unik)</option>
                     <option value="manual_ready">Pra-Gateway (QRIS / Simulasi)</option>
                     <option value="midtrans">Midtrans Snap (Butuh ENV Key)</option>
                     <option value="xendit">Xendit Invoice (Butuh ENV Key)</option>
@@ -1026,14 +1027,58 @@ export default function AdminDashboard() {
                     type="number"
                     min={10}
                     max={1440}
-                    value={bookingFeeForm.payment_expiry_minutes ?? 60}
+                    value={bookingFeeForm.payment_expiry_minutes ?? 30}
                     onChange={(e) =>
-                      setBookingFeeForm({ ...bookingFeeForm, payment_expiry_minutes: Number(e.target.value) || 60 })
+                      setBookingFeeForm({ ...bookingFeeForm, payment_expiry_minutes: Number(e.target.value) || 30 })
                     }
                     className="w-full px-3 py-2 text-sm font-mono border border-slate-300"
                   />
                 </div>
               </div>
+
+              {bookingFeeForm.payment_gateway_provider === 'qris_listener' && (
+                <div className="p-3 bg-indigo-50/70 border border-indigo-200 space-y-2.5 text-xs">
+                  <span className="swiss-label text-indigo-900 block">Pengaturan DANA &amp; QRIS Listener APK</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Nomor Akun DANA</label>
+                      <input
+                        type="text"
+                        value={bookingFeeForm.dana_number ?? '082196929193'}
+                        onChange={(e) =>
+                          setBookingFeeForm({ ...bookingFeeForm, dana_number: e.target.value })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">Atas Nama DANA</label>
+                      <input
+                        type="text"
+                        value={bookingFeeForm.dana_account_name ?? 'Deni Indrayana'}
+                        onChange={(e) =>
+                          setBookingFeeForm({ ...bookingFeeForm, dana_account_name: e.target.value })
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-600 mb-1">URL Gambar QRIS</label>
+                    <input
+                      type="text"
+                      value={bookingFeeForm.qris_image_url ?? '/qris_dnapps.jpeg'}
+                      onChange={(e) =>
+                        setBookingFeeForm({ ...bookingFeeForm, qris_image_url: e.target.value })
+                      }
+                      className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                    />
+                  </div>
+                  <p className="text-[11px] text-indigo-950 leading-snug">
+                    Webhook Endpoint: <code className="font-mono bg-white px-1 border border-indigo-200">POST /api/platform/payments/webhook/qris-listener</code> dengan header <code className="font-mono bg-white px-1 border border-indigo-200">X-Webhook-Secret</code> (= ENV <code className="font-mono">PAYMENT_WEBHOOK_SECRET</code>).
+                  </p>
+                </div>
+              )}
 
               <div>
                 <label className="block swiss-label mb-1">Instruksi Pembayaran ke Pasien</label>

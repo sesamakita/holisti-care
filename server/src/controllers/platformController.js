@@ -6,6 +6,7 @@ import {
   loadBookingFeeConfig,
   sanitizeBookingFeeConfig,
   verifyWebhookSignature,
+  parseQrisListenerAmount,
   settleBookingFeeTransaction,
   refundBookingFeeTransaction
 } from '../services/paymentGatewayService.js';
@@ -869,9 +870,126 @@ export async function processPaymentTransaction(req, res) {
   }
 }
 
+async function processQrisListenerWebhook(req, res) {
+  if (!process.env.PAYMENT_WEBHOOK_SECRET) {
+    return res.status(503).json({
+      success: false,
+      matched: false,
+      message: 'PAYMENT_WEBHOOK_SECRET belum dikonfigurasi pada environment server.'
+    });
+  }
+
+  const isValid = verifyWebhookSignature({
+    gateway: 'qris_listener',
+    headers: req.headers,
+    body: req.body || {}
+  });
+  if (!isValid) {
+    return res.status(401).json({
+      success: false,
+      matched: false,
+      message: 'Unauthorized webhook secret.'
+    });
+  }
+
+  const body = req.body || {};
+  const amount = parseQrisListenerAmount(body);
+  if (!amount || amount <= 0) {
+    return res.status(400).json({
+      success: false,
+      matched: false,
+      message: 'Nominal transfer tidak ditemukan pada payload notifikasi.'
+    });
+  }
+
+  const nowMs = Date.now();
+  const cutoffIso = new Date(nowMs - 90 * 60 * 1000).toISOString();
+
+  const [topupRes, bookingRes] = await Promise.all([
+    supabaseAdmin
+      .from('wallet_topup_orders')
+      .select('*')
+      .eq('status', 'pending')
+      .eq('amount_idr', amount)
+      .gte('created_at', cutoffIso)
+      .order('created_at', { ascending: false }),
+    supabaseAdmin
+      .from('platform_payment_transactions')
+      .select('*')
+      .eq('status', 'pending')
+      .eq('amount_idr', amount)
+      .gte('created_at', cutoffIso)
+      .order('created_at', { ascending: false })
+  ]);
+
+  const notExpired = (row) => !row.expires_at || new Date(row.expires_at).getTime() >= nowMs;
+  const walletMatches = (topupRes.data || []).filter(notExpired).map((o) => ({ kind: 'wallet_topup', row: o }));
+  const bookingMatches = (bookingRes.data || []).filter(notExpired).map((t) => ({ kind: 'booking_fee', row: t }));
+  const allMatches = [...walletMatches, ...bookingMatches];
+
+  if (allMatches.length === 1) {
+    const match = allMatches[0];
+    const rawPayload = {
+      ...body,
+      detected_amount: amount,
+      listener_matched_at: new Date(nowMs).toISOString()
+    };
+
+    if (match.kind === 'wallet_topup') {
+      const settled = await settleWalletTopupByCode(supabaseAdmin, {
+        orderCode: match.row.order_code,
+        gatewayTransactionId: `QRIS-${amount}-${nowMs}`,
+        paymentChannel: 'qris_listener',
+        rawPayload
+      });
+      return res.json({
+        success: true,
+        matched: true,
+        type: 'wallet_topup',
+        order_code: match.row.order_code,
+        alreadyPaid: Boolean(settled?.already_paid)
+      });
+    }
+
+    const settledBooking = await settleBookingFeeTransaction(supabaseAdmin, {
+      orderCode: match.row.order_code,
+      gatewayTransactionId: `QRIS-${amount}-${nowMs}`,
+      paymentChannel: 'qris_listener',
+      rawPayload
+    });
+    return res.json({
+      success: true,
+      matched: true,
+      type: 'booking_fee',
+      order_code: match.row.order_code,
+      alreadyPaid: Boolean(settledBooking?.alreadyPaid)
+    });
+  }
+
+  if (allMatches.length > 1) {
+    return res.json({
+      success: true,
+      matched: false,
+      ambiguous: true,
+      count: allMatches.length,
+      message: `Terdapat ${allMatches.length} transaksi pending dengan nominal identik Rp ${amount.toLocaleString('id-ID')}; butuh verifikasi manual Admin.`
+    });
+  }
+
+  return res.json({
+    success: true,
+    matched: false,
+    message: `Tidak ditemukan order pending aktif dengan nominal Rp ${amount.toLocaleString('id-ID')}.`
+  });
+}
+
 export async function handlePaymentWebhook(req, res) {
   try {
     const { gateway } = req.params;
+    if (gateway === 'qris_listener' || gateway === 'qris-listener') {
+      return await processQrisListenerWebhook(req, res);
+    }
+
     if (!['midtrans', 'xendit', 'manual_ready'].includes(gateway)) {
       return res.status(400).json({ success: false, message: 'Gateway tidak dikenali.' });
     }
