@@ -245,7 +245,7 @@ export async function createGatewayCharge({
   uniqueCode = 0,
   preferredChannel = null,
   customer = {},
-  itemName = 'Biaya Layanan Booking HolistiCare',
+  itemName = 'Biaya Layanan Booking LayananSehat',
   config = DEFAULT_BOOKING_FEE_CONFIG
 }) {
   const safeCfg = sanitizeBookingFeeConfig(config);
@@ -364,7 +364,7 @@ export async function createGatewayCharge({
     payment_channel: 'qris',
     gateway_transaction_id: `PRE-${orderCode}`,
     gateway_payment_url: null,
-    gateway_qr_string: `HOLISTICARE|${orderCode}|IDR|${amountIdr}`,
+    gateway_qr_string: `LAYANANSEHAT|${orderCode}|IDR|${amountIdr}`,
     gateway_raw_payload: {
       mode: safeCfg.payment_gateway_provider,
       ready_for_gateway: Boolean(process.env.MIDTRANS_SERVER_KEY || process.env.XENDIT_SECRET_KEY)
@@ -499,7 +499,7 @@ export async function settleBookingFeeTransaction(
 }
 
 /**
- * Mengembalikan status biaya platform ke refunded dan otomatis mengkreditkannya ke Saldo HolistiCare pasien.
+ * Mengembalikan status biaya platform ke refunded dan otomatis mengkreditkannya ke Saldo LayananSehat pasien.
  */
 export async function refundBookingFeeTransaction(db, { bookingId, reason = 'Booking dibatalkan oleh penyedia layanan.' }) {
   const nowIso = new Date().toISOString();
@@ -521,8 +521,8 @@ export async function refundBookingFeeTransaction(db, { bookingId, reason = 'Boo
         await createNotification(db, {
           userId: bookingInfo.patient_user_id,
           type: 'booking_fee_refunded',
-          title: 'Refund Otomatis Masuk ke Saldo HolistiCare',
-          message: `Biaya reservasi Rp ${refundedAmt.toLocaleString('id-ID')} otomatis dikembalikan ke Saldo HolistiCare Anda (Saldo kini: Rp ${Number(rpcRes.balance_after || 0).toLocaleString('id-ID')}) dan siap dipakai kembali.`,
+          title: 'Refund Otomatis Masuk ke Saldo LayananSehat',
+          message: `Biaya reservasi Rp ${refundedAmt.toLocaleString('id-ID')} otomatis dikembalikan ke Saldo LayananSehat Anda (Saldo kini: Rp ${Number(rpcRes.balance_after || 0).toLocaleString('id-ID')}) dan siap dipakai kembali.`,
           targetTab: 'patient',
           bookingId
         });

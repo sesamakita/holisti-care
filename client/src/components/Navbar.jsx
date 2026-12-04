@@ -11,7 +11,7 @@ import {
   CheckCheck,
   ShieldCheck
 } from 'lucide-react';
-import holisticareLogo from '../assets/holisticare-logo.png';
+import layananSehatLogo from '../assets/layanansehat-logo.png';
 
 export default function Navbar({
   activeTab,
@@ -58,8 +58,8 @@ export default function Navbar({
             className="flex items-center gap-3 text-left cursor-pointer shrink-0 min-h-[44px]"
           >
             <img
-              src={holisticareLogo}
-              alt="HolistiCare"
+              src={layananSehatLogo}
+              alt="LayananSehat"
               className="h-5 sm:h-6 w-auto object-contain shrink-0"
             />
             <p className="hidden sm:block border-l border-slate-300 pl-3 text-[11px] leading-tight text-slate-500 tracking-wide">

@@ -215,7 +215,7 @@ export default function App() {
       <footer className="bg-white border-t border-slate-300 py-4 px-4 sm:px-8 text-xs text-slate-500">
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <span className="font-semibold text-slate-700">
-            HolistiCare Platform • Ekosistem Klinik, Praktik Mandiri & Homecare
+            LayananSehat Platform • Ekosistem Klinik, Praktik Mandiri & Homecare
           </span>
           <div className="flex flex-wrap items-center gap-4 text-[11px] font-bold uppercase tracking-wider">
             <button
@@ -250,7 +250,7 @@ export default function App() {
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
                 {legalDocModal === 'privacy' && 'Kebijakan Privasi & Perlindungan Data Medis (UU PDP)'}
                 {legalDocModal === 'disclaimer' && 'Disclaimer Medis & Penggunaan AI Co-Pilot'}
-                {legalDocModal === 'terms' && 'Syarat & Ketentuan Platform HolistiCare'}
+                {legalDocModal === 'terms' && 'Syarat & Ketentuan Platform LayananSehat'}
               </h3>
               <button
                 type="button"

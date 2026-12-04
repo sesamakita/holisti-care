@@ -58,7 +58,7 @@ export default function SoapModal({
   const handleCopyPatientSummary = () => {
     if (!patientSummary) return;
     const lines = [
-      'RINGKASAN ANJURAN PERAWATAN DI RUMAH (HOLISTICARE)',
+      'RINGKASAN ANJURAN PERAWATAN DI RUMAH (LAYANANSEHAT)',
       patientSummary.ringkasan || '-',
       '',
       'ANJURAN PERAWATAN:',
@@ -110,7 +110,7 @@ export default function SoapModal({
 
   const handleCopy = () => {
     let text = `
-REKAM MEDIS RESUME KLINIS (HOLISTICARE AI)
+REKAM MEDIS RESUME KLINIS (LAYANANSEHAT AI)
 ==========================================
 [S] SUBJECTIVE:
 ${formatClinicalText(soapReport.subjective)}

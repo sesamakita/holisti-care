@@ -385,7 +385,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
         <div className="lg:col-span-4 bg-slate-900 text-white p-5 sm:p-8 flex flex-col justify-between gap-4">
           <div className="space-y-2">
             <p className="text-[11px] font-bold uppercase tracking-[0.1em] text-emerald-400">
-              Ekosistem HolistiCare
+              Ekosistem LayananSehat
             </p>
             <p className="text-base sm:text-lg font-bold leading-snug">
               Digitalisasi antrean pasien, rekam medis AI Co-Pilot, dan layanan homecare dalam satu grid.
@@ -552,7 +552,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
       {loading ? (
         <div className="py-16 bg-white border border-slate-300 flex flex-col items-center justify-center text-slate-500 gap-2.5">
           <Loader2 className="w-6 h-6 animate-spin text-emerald-700" />
-          <span className="text-xs font-bold uppercase tracking-wider">Memuat Direktori HolistiCare...</span>
+          <span className="text-xs font-bold uppercase tracking-wider">Memuat Direktori LayananSehat...</span>
         </div>
       ) : providers.length === 0 ? (
         <div className="bg-white border border-slate-300 p-10 text-center space-y-3">
@@ -784,7 +784,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                           <div className="flex items-center justify-between text-xs">
                             <span className="font-bold text-slate-800 flex items-center gap-1.5">
                               <Wallet className="w-3.5 h-3.5 text-emerald-700" />
-                              <span>Saldo HolistiCare (Tanpa Kode Unik: {formatRupiah(walletFeeNeeded)})</span>
+                              <span>Saldo LayananSehat (Tanpa Kode Unik: {formatRupiah(walletFeeNeeded)})</span>
                             </span>
                             <span className="font-mono font-extrabold text-emerald-800">
                               {walletBalance === null ? '...' : formatRupiah(bal)}
@@ -800,7 +800,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                             <Wallet className="w-4 h-4" />
                             <span>
                               {canUseWallet
-                                ? 'Bayar 1-Klik Pakai Saldo HolistiCare'
+                                ? 'Bayar 1-Klik Pakai Saldo LayananSehat'
                                 : 'Saldo Belum Cukup (Top-Up di Portal Pasien)'}
                             </span>
                           </button>

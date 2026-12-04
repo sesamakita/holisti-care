@@ -357,7 +357,7 @@ export default function AdminDashboard() {
     } else if (action === 'mark_paid') {
       const ok = await uiConfirm({
         title: 'Verifikasi Top-Up Lunas',
-        message: `Kreditkan ${formatRupiah(order.amount_idr)} ke Saldo HolistiCare milik ${order.profile?.full_name || order.user_id}?`,
+        message: `Kreditkan ${formatRupiah(order.amount_idr)} ke Saldo LayananSehat milik ${order.profile?.full_name || order.user_id}?`,
         confirmText: 'Ya, Kreditkan Saldo'
       });
       if (!ok) return;
@@ -432,7 +432,7 @@ export default function AdminDashboard() {
               Kendali Pemilik Platform
             </span>
             <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight mt-0.5">
-              Admin HolistiCare
+              Admin LayananSehat
             </h1>
             <p className="text-xs text-slate-300 mt-1">
               Moderasi STR/SIP, kredit AI klinik, dan penyelesaian pengaduan.
@@ -1558,7 +1558,7 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* TAB 2B: SALDO HOLISTICARE & TOP-UP CLOSED-LOOP */}
+      {/* TAB 2B: SALDO LAYANANSEHAT & TOP-UP CLOSED-LOOP */}
       {subTab === 'wallet' && (
         <div className="space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-3 bg-slate-300 gap-px border border-slate-300">
@@ -1586,11 +1586,11 @@ export default function AdminDashboard() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Daftar Order Top-Up Saldo HolistiCare */}
+            {/* Daftar Order Top-Up Saldo LayananSehat */}
             <div className="lg:col-span-7 bg-white border border-slate-300">
               <div className="p-4 border-b border-slate-300 bg-slate-50">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
-                  Order Top-Up Saldo HolistiCare ({walletTopupOrders.length})
+                  Order Top-Up Saldo LayananSehat ({walletTopupOrders.length})
                 </h2>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   Verifikasi transfer/QRIS manual atau pantau order Midtrans/Xendit (`HC-TOP-*`).
@@ -1599,7 +1599,7 @@ export default function AdminDashboard() {
               <div className="divide-y divide-slate-200 max-h-[540px] overflow-y-auto">
                 {walletTopupOrders.length === 0 ? (
                   <div className="p-8 text-center text-xs text-slate-500">
-                    Belum ada pengajuan top-up Saldo HolistiCare.
+                    Belum ada pengajuan top-up Saldo LayananSehat.
                   </div>
                 ) : (
                   walletTopupOrders.map((ord) => (

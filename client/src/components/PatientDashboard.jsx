@@ -202,7 +202,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
       setPaymentModal(null);
       showToast(
         channel === 'wallet'
-          ? 'Biaya reservasi lunas via Saldo HolistiCare! Booking diteruskan ke klinik.'
+          ? 'Biaya reservasi lunas via Saldo LayananSehat! Booking diteruskan ke klinik.'
           : 'Biaya reservasi lunas! Booking Anda diteruskan ke klinik.'
       );
       loadBookings();
@@ -1014,7 +1014,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
             >
               <div className="flex items-start justify-between border-b border-slate-300 pb-3">
                 <div>
-                  <p className="swiss-label text-emerald-700">HolistiCare • Kwitansi Resmi</p>
+                  <p className="swiss-label text-emerald-700">LayananSehat • Kwitansi Resmi</p>
                   <h3 className="text-base font-extrabold text-slate-900">
                     {printingInvoiceBooking.providers?.name}
                   </h3>
@@ -1182,7 +1182,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                   });
                   setReportTarget(null);
                   setReportDesc('');
-                  showToast('Pengaduan Anda telah dikirim ke Admin Platform HolistiCare.');
+                  showToast('Pengaduan Anda telah dikirim ke Admin Platform LayananSehat.');
                 } catch (err) {
                   uiAlert(err.message);
                 } finally {
@@ -1288,7 +1288,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-bold text-slate-800 flex items-center gap-1.5">
                             <Wallet className="w-3.5 h-3.5 text-emerald-700" />
-                            <span>Saldo HolistiCare ({formatRupiah(walletFeeAmount)})</span>
+                            <span>Saldo LayananSehat ({formatRupiah(walletFeeAmount)})</span>
                           </span>
                           <span className="font-mono font-extrabold text-emerald-800">
                             {formatRupiah(bal)}
@@ -1303,7 +1303,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                           >
                             {confirmingPayment && <Loader2 className="w-4 h-4 animate-spin" />}
                             <Wallet className="w-4 h-4" />
-                            <span>Bayar 1-Klik Pakai Saldo HolistiCare</span>
+                            <span>Bayar 1-Klik Pakai Saldo LayananSehat</span>
                           </button>
                         ) : (
                           <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">

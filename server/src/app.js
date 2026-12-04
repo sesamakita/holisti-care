@@ -65,7 +65,7 @@ const aiLimiter = createRateLimiter({
 app.get('/api/health', (req, res) => {
   res.json({
     status: 'ok',
-    service: 'HolistiCare Backend API',
+    service: 'LayananSehat Backend API',
     time: new Date().toISOString()
   });
 });
@@ -85,7 +85,7 @@ app.use((err, req, res, next) => {
   console.error('Unhandled Server Error:', err);
   res.status(500).json({
     success: false,
-    message: err.message || 'Terjadi kesalahan internal pada server HolistiCare.'
+    message: err.message || 'Terjadi kesalahan internal pada server LayananSehat.'
   });
 });
 

@@ -1051,7 +1051,7 @@ export default function ProviderDashboard({
     custom_unit_price: 5000,
     min_custom_credits: 5,
     payment_instructions:
-      'Transfer ke rekening platform atau QRIS resmi HolistiCare, lalu cantumkan kode referensi transfer.',
+      'Transfer ke rekening platform atau QRIS resmi LayananSehat, lalu cantumkan kode referensi transfer.',
     packages: [
       { id: 'starter', name: 'Starter 20', credits: 20, price: 95000, badge: 'Pemula' },
       { id: 'praktek', name: 'Praktek 50', credits: 50, price: 225000, badge: 'Hemat 10%' },
@@ -1075,7 +1075,7 @@ export default function ProviderDashboard({
           setWalletBalance(Number(res.result.wallet_balance_after));
         }
         showToast(
-          `+${res?.result?.credits_amount || ''} Kredit AI langsung ditambahkan via Saldo HolistiCare!`
+          `+${res?.result?.credits_amount || ''} Kredit AI langsung ditambahkan via Saldo LayananSehat!`
         );
       } else {
         showToast('Permintaan top-up kredit AI dikirim. Menunggu persetujuan Admin Platform.');
@@ -2197,7 +2197,7 @@ export default function ProviderDashboard({
             <div className="lg:col-span-2 bg-white divide-y divide-slate-200">
               {services.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-500">
-                  Belum ada layanan terdaftar. Tambahkan layanan agar tampil di direktori publik HolistiCare.
+                  Belum ada layanan terdaftar. Tambahkan layanan agar tampil di direktori publik LayananSehat.
                 </div>
               ) : (
                 services.map((s) => {
@@ -2567,7 +2567,7 @@ export default function ProviderDashboard({
                     className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
                   >
                     <option value="wallet">
-                      Saldo HolistiCare (Instan • {walletBalance !== null ? formatRupiah(walletBalance) : '...'})
+                      Saldo LayananSehat (Instan • {walletBalance !== null ? formatRupiah(walletBalance) : '...'})
                     </option>
                     <option value="transfer">Transfer Bank (Manual ACC)</option>
                     <option value="qris">QRIS (Manual ACC)</option>
@@ -2608,7 +2608,7 @@ export default function ProviderDashboard({
                           onClick={() => setSubTab('wallet')}
                           className="text-left text-[11px] font-bold uppercase text-emerald-800 hover:underline mt-0.5 cursor-pointer"
                         >
-                          Isi Saldo HolistiCare di tab Saldo →
+                          Isi Saldo LayananSehat di tab Saldo →
                         </button>
                       )}
                     </div>
@@ -2624,7 +2624,7 @@ export default function ProviderDashboard({
                 {submittingCreditOrder && <Loader2 className="w-4 h-4 animate-spin" />}
                 <span>
                   {creditPayMethod === 'wallet'
-                    ? 'Beli Instan Pakai Saldo HolistiCare'
+                    ? 'Beli Instan Pakai Saldo LayananSehat'
                     : 'Ajukan Top-Up Kredit AI'}
                 </span>
               </button>
@@ -2702,7 +2702,7 @@ export default function ProviderDashboard({
         </div>
       )}
 
-      {/* TAB 4B: SALDO HOLISTICARE (CLOSED-LOOP WALLET) */}
+      {/* TAB 4B: SALDO LAYANANSEHAT (CLOSED-LOOP WALLET) */}
       {subTab === 'wallet' && (
         <WalletSection
           roleHint="provider"
@@ -3984,7 +3984,7 @@ export default function ProviderDashboard({
             <div className="flex items-start justify-between border-b border-slate-300 pb-3">
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-widest text-emerald-700">
-                  HolistiCare • Kwitansi Resmi
+                  LayananSehat • Kwitansi Resmi
                 </p>
                 <h3 className="text-base font-extrabold text-slate-900">{provider?.name}</h3>
                 <p className="text-[11px] text-slate-500">

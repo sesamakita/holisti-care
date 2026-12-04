@@ -2,7 +2,7 @@
   "name": "holisticare-workspace",
   "version": "2.0.0",
   "type": "module",
-  "description": "Workspace HolistiCare — Platform Manajemen Klinik, Praktek Rumahan, Homecare & Clinical Co-Pilot AI",
+  "description": "Workspace LayananSehat — Platform Manajemen Klinik, Praktek Rumahan, Homecare & Clinical Co-Pilot AI",
   "scripts": {
     "dev": "concurrently -n \"SERVER,CLIENT\" -c \"blue,green\" \"npm run dev:server\" \"npm run dev:client\"",
     "dev:server": "cd server && npm run dev",

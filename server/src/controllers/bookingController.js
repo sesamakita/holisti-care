@@ -278,7 +278,7 @@ export async function createBooking(req, res) {
       if (wErr && wErr.message?.includes('user_wallets')) {
         return res.status(400).json({
           success: false,
-          message: 'Fitur Saldo HolistiCare belum dimigrasi di Supabase. Jalankan server/schema.sql terbaru.'
+          message: 'Fitur Saldo LayananSehat belum dimigrasi di Supabase. Jalankan server/schema.sql terbaru.'
         });
       }
 
@@ -287,7 +287,7 @@ export async function createBooking(req, res) {
         return res.status(400).json({
           success: false,
           code: 'INSUFFICIENT_WALLET_BALANCE',
-          message: `Saldo HolistiCare Anda (Rp ${currentBal.toLocaleString('id-ID')}) tidak mencukupi untuk biaya reservasi Rp ${feeCalc.fee_amount.toLocaleString('id-ID')}.`
+          message: `Saldo LayananSehat Anda (Rp ${currentBal.toLocaleString('id-ID')}) tidak mencukupi untuk biaya reservasi Rp ${feeCalc.fee_amount.toLocaleString('id-ID')}.`
         });
       }
     }
@@ -367,7 +367,7 @@ export async function createBooking(req, res) {
             booking: data,
             payment_transaction: txData,
             message: rpcErr.message?.includes('INSUFFICIENT_WALLET_BALANCE')
-              ? 'Saldo HolistiCare tidak mencukupi. Booking tersimpan dan menunggu pembayaran di Portal Pasien.'
+              ? 'Saldo LayananSehat tidak mencukupi. Booking tersimpan dan menunggu pembayaran di Portal Pasien.'
               : rpcErr.message
           });
         }
@@ -396,8 +396,8 @@ export async function createBooking(req, res) {
         await createNotification(req.db, {
           userId: req.user.id,
           type: 'booking_fee_paid',
-          title: 'Booking Lunas via Saldo HolistiCare',
-          message: `Biaya reservasi Rp ${Number(feeCalc.fee_amount).toLocaleString('id-ID')} dibayar dengan Saldo HolistiCare. Sisa saldo: Rp ${Number(rpcRes?.balance_after || 0).toLocaleString('id-ID')}.`,
+          title: 'Booking Lunas via Saldo LayananSehat',
+          message: `Biaya reservasi Rp ${Number(feeCalc.fee_amount).toLocaleString('id-ID')} dibayar dengan Saldo LayananSehat. Sisa saldo: Rp ${Number(rpcRes?.balance_after || 0).toLocaleString('id-ID')}.`,
           targetTab: 'patient',
           bookingId: data.id
         });
@@ -586,13 +586,13 @@ export async function confirmBookingPayment(req, res) {
           return res.status(400).json({
             success: false,
             code: 'INSUFFICIENT_WALLET_BALANCE',
-            message: 'Saldo HolistiCare tidak mencukupi untuk membayar biaya reservasi ini. Silakan top-up Saldo atau gunakan QRIS/Gateway.'
+            message: 'Saldo LayananSehat tidak mencukupi untuk membayar biaya reservasi ini. Silakan top-up Saldo atau gunakan QRIS/Gateway.'
           });
         }
         if (rpcErr.message?.includes('pay_booking_with_wallet')) {
           return res.status(400).json({
             success: false,
-            message: 'Fitur pembayaran via Saldo HolistiCare belum aktif di Supabase. Jalankan server/schema.sql terbaru.'
+            message: 'Fitur pembayaran via Saldo LayananSehat belum aktif di Supabase. Jalankan server/schema.sql terbaru.'
           });
         }
         throw rpcErr;
@@ -628,7 +628,7 @@ export async function confirmBookingPayment(req, res) {
           userId: req.user.id,
           type: 'booking_fee_paid',
           title: 'Biaya Reservasi Lunas via Saldo',
-          message: `Biaya reservasi Rp ${Number(rpcRes?.amount_idr || booking.platform_fee_amount || 0).toLocaleString('id-ID')} dibayar dengan Saldo HolistiCare. Sisa saldo: Rp ${Number(rpcRes?.balance_after || 0).toLocaleString('id-ID')}.`,
+          message: `Biaya reservasi Rp ${Number(rpcRes?.amount_idr || booking.platform_fee_amount || 0).toLocaleString('id-ID')} dibayar dengan Saldo LayananSehat. Sisa saldo: Rp ${Number(rpcRes?.balance_after || 0).toLocaleString('id-ID')}.`,
           targetTab: 'patient',
           bookingId: booking.id
         });

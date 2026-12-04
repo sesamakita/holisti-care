@@ -11,7 +11,7 @@ export const WALLET_POLICY = {
   max_topup_idr: 10000000,
   quick_amounts: [25000, 50000, 100000, 250000, 500000],
   closed_loop: true,
-  note: 'Saldo HolistiCare bersifat Closed-Loop (khusus transaksi di dalam platform HolistiCare dan tidak mendukung transfer antar-pengguna atau tarik tunai bebas).'
+  note: 'Saldo LayananSehat bersifat Closed-Loop (khusus transaksi di dalam platform LayananSehat dan tidak mendukung transfer antar-pengguna atau tarik tunai bebas).'
 };
 
 function isMissingWalletSchemaError(err) {
@@ -45,7 +45,7 @@ export async function settleWalletTopupByCode(
     await createNotification(db, {
       userId: rpcRes.user_id,
       type: 'wallet_topup_paid',
-      title: 'Top-Up Saldo HolistiCare Lunas',
+      title: 'Top-Up Saldo LayananSehat Lunas',
       message: `Saldo sebesar Rp ${Number(rpcRes.amount_idr || 0).toLocaleString('id-ID')} (${rpcRes.order_code}) telah ditambahkan. Saldo Anda kini Rp ${Number(rpcRes.balance_after || 0).toLocaleString('id-ID')}.`,
       targetTab: 'patient'
     });
@@ -111,7 +111,7 @@ export async function createWalletTopupOrder(req, res) {
     if (parsedAmount < WALLET_POLICY.min_topup_idr || parsedAmount > WALLET_POLICY.max_topup_idr) {
       return res.status(400).json({
         success: false,
-        message: `Nominal top-up Saldo HolistiCare minimal Rp ${WALLET_POLICY.min_topup_idr.toLocaleString('id-ID')} dan maksimal Rp ${WALLET_POLICY.max_topup_idr.toLocaleString('id-ID')}.`
+        message: `Nominal top-up Saldo LayananSehat minimal Rp ${WALLET_POLICY.min_topup_idr.toLocaleString('id-ID')} dan maksimal Rp ${WALLET_POLICY.max_topup_idr.toLocaleString('id-ID')}.`
       });
     }
 
@@ -128,11 +128,11 @@ export async function createWalletTopupOrder(req, res) {
       uniqueCode: allocated.uniqueCode,
       preferredChannel: payment_channel,
       customer: {
-        name: req.profile?.full_name || 'Pengguna HolistiCare',
+        name: req.profile?.full_name || 'Pengguna LayananSehat',
         phone: req.profile?.phone || undefined,
         email: req.user?.email || undefined
       },
-      itemName: `Top-Up Saldo HolistiCare Rp ${allocated.expectedAmount.toLocaleString('id-ID')}`,
+      itemName: `Top-Up Saldo LayananSehat Rp ${allocated.expectedAmount.toLocaleString('id-ID')}`,
       config: feeConfig
     });
 
@@ -174,7 +174,7 @@ export async function createWalletTopupOrder(req, res) {
       if (isMissingWalletSchemaError(error)) {
         return res.status(400).json({
           success: false,
-          message: 'Tabel Saldo HolistiCare belum aktif di Supabase. Jalankan migrasi SQL server/schema.sql terbaru.'
+          message: 'Tabel Saldo LayananSehat belum aktif di Supabase. Jalankan migrasi SQL server/schema.sql terbaru.'
         });
       }
       throw error;
@@ -276,7 +276,7 @@ export async function adminProcessWalletTopup(req, res) {
 
     if (fetchErr) throw fetchErr;
     if (!order) {
-      return res.status(404).json({ success: false, message: 'Order top-up Saldo HolistiCare tidak ditemukan.' });
+      return res.status(404).json({ success: false, message: 'Order top-up Saldo LayananSehat tidak ditemukan.' });
     }
 
     if (action === 'mark_paid') {
@@ -342,7 +342,7 @@ export async function adminAdjustWallet(req, res) {
       p_target_user_id: user_id,
       p_direction: direction,
       p_amount_idr: parsedAmount,
-      p_description: description?.trim() || 'Penyesuaian Saldo HolistiCare oleh Admin'
+      p_description: description?.trim() || 'Penyesuaian Saldo LayananSehat oleh Admin'
     });
 
     if (error) {
@@ -358,7 +358,7 @@ export async function adminAdjustWallet(req, res) {
     await createNotification(req.db, {
       userId: user_id,
       type: 'wallet_adjusted',
-      title: direction === 'credit' ? 'Penambahan Saldo HolistiCare' : 'Penyesuaian Saldo HolistiCare',
+      title: direction === 'credit' ? 'Penambahan Saldo LayananSehat' : 'Penyesuaian Saldo LayananSehat',
       message: `${direction === 'credit' ? '+' : '-'}Rp ${parsedAmount.toLocaleString('id-ID')}: ${description?.trim() || 'Penyesuaian oleh Admin Platform'}. Saldo kini Rp ${Number(data?.balance_after || 0).toLocaleString('id-ID')}.`,
       targetTab: 'patient'
     });

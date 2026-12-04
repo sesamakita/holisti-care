@@ -1,5 +1,5 @@
 /**
- * Layanan komunikasi API ke backend Express HolistiCare
+ * Layanan komunikasi API ke backend Express LayananSehat
  */
 
 const API_BASE = '/api/anamnesis';
@@ -442,7 +442,7 @@ export async function apiAdminProcessCredentialRequest(id, payload) {
 
 /**
  * ========================================================
- * API SALDO HOLISTICARE (CLOSED-LOOP WALLET)
+ * API SALDO LAYANANSEHAT (CLOSED-LOOP WALLET)
  * ========================================================
  */
 

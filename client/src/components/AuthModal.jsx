@@ -95,7 +95,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-300 bg-slate-50">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-emerald-700">
-              Akses Akun HolistiCare
+              Akses Akun LayananSehat
             </p>
             <h2 className="text-base sm:text-lg font-extrabold text-slate-900 tracking-tight">
               {mode === 'login' ? 'Masuk ke Platform' : 'Registrasi Akun Baru'}
@@ -366,7 +366,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
             className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold text-xs uppercase tracking-[0.08em] flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[44px]"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-            <span>{mode === 'login' ? 'Masuk Sekarang' : 'Buat Akun HolistiCare'}</span>
+            <span>{mode === 'login' ? 'Masuk Sekarang' : 'Buat Akun LayananSehat'}</span>
           </button>
         </form>
       </div>

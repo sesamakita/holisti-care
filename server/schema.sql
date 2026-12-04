@@ -1,5 +1,5 @@
 -- ========================================================
--- SKRIP INISIALISASI & MIGRASI DATABASE HOLISTICARE (SUPABASE)
+-- SKRIP INISIALISASI & MIGRASI DATABASE LAYANANSEHAT (SUPABASE)
 -- Jalankan skrip ini di: Supabase Dashboard -> SQL Editor -> Run
 -- ========================================================
 
@@ -836,7 +836,7 @@ DROP POLICY IF EXISTS "Providers cancel own and admins update credential assist 
 CREATE POLICY "Providers cancel own and admins update credential assist requests" ON public.credential_assist_requests
   FOR UPDATE USING (user_id = auth.uid() OR public.is_platform_admin());
 
--- 8G. Sistem Saldo HolistiCare (Closed-Loop Platform Credit untuk Pasien & Penyedia Jasa)
+-- 8G. Sistem Saldo LayananSehat (Closed-Loop Platform Credit untuk Pasien & Penyedia Jasa)
 CREATE TABLE IF NOT EXISTS public.user_wallets (
     user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
     balance_idr BIGINT NOT NULL DEFAULT 0 CHECK (balance_idr >= 0),
@@ -916,7 +916,7 @@ DROP POLICY IF EXISTS "Users and admins view own wallet transactions" ON public.
 CREATE POLICY "Users and admins view own wallet transactions" ON public.wallet_transactions
   FOR SELECT USING (user_id = auth.uid() OR public.is_platform_admin());
 
--- Atomik: Bayar biaya reservasi booking memakai Saldo HolistiCare
+-- Atomik: Bayar biaya reservasi booking memakai Saldo LayananSehat
 CREATE OR REPLACE FUNCTION public.pay_booking_with_wallet(p_booking_id UUID)
 RETURNS JSONB AS $$
 DECLARE
@@ -1026,7 +1026,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.pay_booking_with_wallet(UUID) TO authenticated;
 
--- Atomik: Refund otomatis biaya reservasi ke Saldo HolistiCare pasien (idempoten)
+-- Atomik: Refund otomatis biaya reservasi ke Saldo LayananSehat pasien (idempoten)
 CREATE OR REPLACE FUNCTION public.refund_booking_to_wallet(
   p_booking_id UUID,
   p_reason TEXT DEFAULT 'Booking dibatalkan oleh penyedia layanan.'
@@ -1109,7 +1109,7 @@ BEGIN
     NULL,
     p_booking_id::TEXT,
     v_idemp,
-    'Refund otomatis ke Saldo HolistiCare: ' || COALESCE(NULLIF(TRIM(p_reason), ''), 'Booking dibatalkan')
+    'Refund otomatis ke Saldo LayananSehat: ' || COALESCE(NULLIF(TRIM(p_reason), ''), 'Booking dibatalkan')
   );
 
   UPDATE public.bookings
@@ -1136,7 +1136,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.refund_booking_to_wallet(UUID, TEXT) TO authenticated;
 
--- Atomik: Beli Paket / Custom Kredit AI memakai Saldo HolistiCare milik Penyedia Jasa
+-- Atomik: Beli Paket / Custom Kredit AI memakai Saldo LayananSehat milik Penyedia Jasa
 CREATE OR REPLACE FUNCTION public.buy_ai_credits_with_wallet(
   p_provider_id UUID,
   p_package_id TEXT DEFAULT NULL,
@@ -1252,7 +1252,7 @@ BEGIN
   )
   VALUES (
     p_provider_id, v_prov.owner_id, v_pkg_name, v_credits_amount, v_price_idr,
-    'wallet', 'Dibayar instan via Saldo HolistiCare', 'approved', timezone('utc'::text, now())
+    'wallet', 'Dibayar instan via Saldo LayananSehat', 'approved', timezone('utc'::text, now())
   )
   RETURNING id INTO v_order_id;
 
@@ -1266,7 +1266,7 @@ BEGIN
   )
   VALUES (
     p_provider_id, v_credits_amount, v_credits_after,
-    'Beli instan via Saldo HolistiCare: ' || v_pkg_name,
+    'Beli instan via Saldo LayananSehat: ' || v_pkg_name,
     v_order_id::TEXT
   );
 
@@ -1293,7 +1293,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.buy_ai_credits_with_wallet(UUID, TEXT, INTEGER) TO authenticated;
 
--- Atomik: Selesaikan order top-up Saldo HolistiCare (idempoten, via Admin atau Webhook Gateway)
+-- Atomik: Selesaikan order top-up Saldo LayananSehat (idempoten, via Admin atau Webhook Gateway)
 CREATE OR REPLACE FUNCTION public.settle_wallet_topup_order(
   p_order_code TEXT,
   p_gateway_tx_id TEXT DEFAULT NULL,
@@ -1367,7 +1367,7 @@ BEGIN
     v_order.order_code,
     v_order.id::TEXT,
     v_idemp,
-    'Top-Up Saldo HolistiCare (' || COALESCE(p_payment_channel, v_order.payment_channel, v_order.gateway_name) || ')'
+    'Top-Up Saldo LayananSehat (' || COALESCE(p_payment_channel, v_order.payment_channel, v_order.gateway_name) || ')'
   );
 
   UPDATE public.wallet_topup_orders
@@ -1395,7 +1395,7 @@ $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.settle_wallet_topup_order(TEXT, TEXT, TEXT, JSONB, TEXT) TO authenticated;
 
--- Atomik: Penyesuaian Saldo HolistiCare oleh Admin Platform (Kompensasi / Koreksi)
+-- Atomik: Penyesuaian Saldo LayananSehat oleh Admin Platform (Kompensasi / Koreksi)
 CREATE OR REPLACE FUNCTION public.admin_adjust_user_wallet(
   p_target_user_id UUID,
   p_direction TEXT,
@@ -1739,7 +1739,7 @@ BEGIN
     NULL,
     p_booking_id::TEXT,
     v_idemp,
-    'Refund otomatis ke Saldo HolistiCare: ' || COALESCE(NULLIF(TRIM(p_reason), ''), 'Booking dibatalkan')
+    'Refund otomatis ke Saldo LayananSehat: ' || COALESCE(NULLIF(TRIM(p_reason), ''), 'Booking dibatalkan')
   );
 
   UPDATE public.bookings

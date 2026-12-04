@@ -65,7 +65,7 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
     min_topup_idr: 20000,
     max_topup_idr: 10000000,
     quick_amounts: [25000, 50000, 100000, 250000, 500000],
-    note: 'Saldo HolistiCare bersifat Closed-Loop (khusus transaksi di dalam platform HolistiCare).'
+    note: 'Saldo LayananSehat bersifat Closed-Loop (khusus transaksi di dalam platform LayananSehat).'
   };
   const wallet = data?.wallet || {
     balance_idr: 0,
@@ -131,7 +131,7 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
         if (res.order.status === 'paid') {
           await loadWallet();
           if (!silent) {
-            uiAlert(`Pembayaran top-up ${res.order.order_code} (${formatRupiah(res.order.amount_idr)}) terdeteksi lunas! Saldo HolistiCare Anda telah bertambah.`);
+            uiAlert(`Pembayaran top-up ${res.order.order_code} (${formatRupiah(res.order.amount_idr)}) terdeteksi lunas! Saldo LayananSehat Anda telah bertambah.`);
           }
         } else if (!silent) {
           uiAlert(`Status ${res.order.order_code}: masih menunggu mutasi masuk. Pastikan nominal transfer tepat hingga 3 digit kode unik.`);
@@ -152,15 +152,15 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 text-[10px] font-mono uppercase tracking-widest text-emerald-400">
               <Wallet className="w-3.5 h-3.5" />
-              <span>Saldo HolistiCare • Closed-Loop Credit</span>
+              <span>Saldo LayananSehat • Closed-Loop Credit</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-extrabold font-mono swiss-tabular">
               {loading && !data ? '...' : formatRupiah(wallet.balance_idr)}
             </h2>
             <p className="text-xs text-slate-300 max-w-2xl leading-relaxed">
               {roleHint === 'provider'
-                ? 'Gunakan Saldo HolistiCare untuk membeli paket Kredit AI Co-Pilot secara instan tanpa menunggu verifikasi berulang.'
-                : 'Gunakan Saldo HolistiCare untuk pembayaran reservasi booking 1-klik. Pengembalian dana pembatalan dari klinik juga otomatis masuk ke saldo ini.'}
+                ? 'Gunakan Saldo LayananSehat untuk membeli paket Kredit AI Co-Pilot secara instan tanpa menunggu verifikasi berulang.'
+                : 'Gunakan Saldo LayananSehat untuk pembayaran reservasi booking 1-klik. Pengembalian dana pembatalan dari klinik juga otomatis masuk ke saldo ini.'}
             </p>
           </div>
           <button
@@ -207,7 +207,7 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Form Top-Up Saldo HolistiCare */}
+        {/* Form Top-Up Saldo LayananSehat */}
         <form onSubmit={handleSubmitTopup} className="lg:col-span-5 bg-white border border-slate-300 p-5 space-y-4">
           <div className="pb-2.5 border-b border-slate-200 flex items-center justify-between gap-2">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-2">
@@ -339,7 +339,7 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
                 ) : (
                   <p className="text-[11px] text-emerald-900">
                     {latestOrder.status === 'paid'
-                      ? 'Saldo HolistiCare Anda telah dikreditkan penuh.'
+                      ? 'Saldo LayananSehat Anda telah dikreditkan penuh.'
                       : 'Silakan selesaikan pembayaran menggunakan kode referensi di atas. Saldo otomatis bertambah setelah verifikasi Admin / Webhook.'}
                   </p>
                 )}
@@ -441,7 +441,7 @@ export default function WalletSection({ roleHint = 'patient', onWalletUpdated })
             <div className="divide-y divide-slate-200 max-h-72 overflow-y-auto">
               {transactions.length === 0 ? (
                 <div className="p-6 text-center text-xs text-slate-500">
-                  Belum ada mutasi transaksi Saldo HolistiCare.
+                  Belum ada mutasi transaksi Saldo LayananSehat.
                 </div>
               ) : (
                 transactions.map((tx) => {

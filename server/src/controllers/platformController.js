@@ -16,7 +16,7 @@ export const DEFAULT_CREDIT_PRICING = {
   custom_unit_price: 5000,
   min_custom_credits: 5,
   payment_instructions:
-    'Transfer ke rekening platform atau QRIS resmi HolistiCare, lalu cantumkan nama klinik/akun dan kode referensi transfer saat mengajukan top-up.',
+    'Transfer ke rekening platform atau QRIS resmi LayananSehat, lalu cantumkan nama klinik/akun dan kode referensi transfer saat mengajukan top-up.',
   packages: [
     { id: 'starter', name: 'Starter 20', credits: 20, price: 95000, badge: 'Pemula' },
     { id: 'praktek', name: 'Praktek 50', credits: 50, price: 225000, badge: 'Hemat 10%' },
@@ -124,7 +124,7 @@ export async function createCreditOrder(req, res) {
           return res.status(400).json({
             success: false,
             code: 'INSUFFICIENT_WALLET_BALANCE',
-            message: 'Saldo HolistiCare Anda tidak mencukupi untuk membeli paket Kredit AI ini. Silakan top-up Saldo terlebih dahulu.'
+            message: 'Saldo LayananSehat Anda tidak mencukupi untuk membeli paket Kredit AI ini. Silakan top-up Saldo terlebih dahulu.'
           });
         }
         if (rpcErr.message?.includes('CREDIT_PACKAGE_NOT_FOUND')) {
@@ -136,7 +136,7 @@ export async function createCreditOrder(req, res) {
         if (rpcErr.message?.includes('buy_ai_credits_with_wallet')) {
           return res.status(400).json({
             success: false,
-            message: 'Fitur beli kredit instan via Saldo HolistiCare belum dimigrasi di Supabase. Jalankan server/schema.sql terbaru.'
+            message: 'Fitur beli kredit instan via Saldo LayananSehat belum dimigrasi di Supabase. Jalankan server/schema.sql terbaru.'
           });
         }
         throw rpcErr;
@@ -146,7 +146,7 @@ export async function createCreditOrder(req, res) {
         userId: req.user.id,
         type: 'credit_order_approved',
         title: 'Pembelian Kredit AI Lunas via Saldo',
-        message: `${walletOrderRes.credits_amount} kredit (${walletOrderRes.package_name}) langsung ditambahkan ke akun praktek. Sisa Saldo HolistiCare: Rp ${Number(walletOrderRes.balance_after || 0).toLocaleString('id-ID')}.`,
+        message: `${walletOrderRes.credits_amount} kredit (${walletOrderRes.package_name}) langsung ditambahkan ke akun praktek. Sisa Saldo LayananSehat: Rp ${Number(walletOrderRes.balance_after || 0).toLocaleString('id-ID')}.`,
         targetTab: 'provider'
       });
 

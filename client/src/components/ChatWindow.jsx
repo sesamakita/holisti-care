@@ -131,7 +131,7 @@ export default function ChatWindow({
                   isAi ? 'text-emerald-700' : 'text-emerald-300'
                 }`}
               >
-                {isAi ? 'HolistiCare AI (Co-Pilot)' : (activePatient?.name || 'Nakes / Terapis')}
+                {isAi ? 'LayananSehat AI (Co-Pilot)' : (activePatient?.name || 'Nakes / Terapis')}
               </div>
 
               {/* Message Content */}
@@ -160,7 +160,7 @@ export default function ChatWindow({
           </div>
           <div className="bg-white border border-slate-300 rounded-none px-4 py-3 flex items-center gap-2 text-xs text-slate-600 font-medium">
             <Loader2 className="w-4 h-4 animate-spin text-emerald-700" />
-            <span>HolistiCare AI sedang menganalisis & merumuskan pertanyaan berikutnya...</span>
+            <span>LayananSehat AI sedang menganalisis &amp; merumuskan pertanyaan berikutnya...</span>
           </div>
         </div>
       )}

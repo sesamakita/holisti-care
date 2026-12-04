@@ -134,7 +134,7 @@ export async function register(req, res) {
       success: true,
       requiresEmailConfirmation: !session,
       message: session
-        ? 'Registrasi berhasil! Selamat datang di HolistiCare.'
+        ? 'Registrasi berhasil! Selamat datang di LayananSehat.'
         : 'Registrasi berhasil! Silakan cek email Anda untuk verifikasi akun sebelum masuk.',
       session,
       user,
