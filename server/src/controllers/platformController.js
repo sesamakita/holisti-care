@@ -9,6 +9,7 @@ import {
   settleBookingFeeTransaction,
   refundBookingFeeTransaction
 } from '../services/paymentGatewayService.js';
+import { settleWalletTopupByCode } from './walletController.js';
 
 export const DEFAULT_CREDIT_PRICING = {
   custom_unit_price: 5000,
@@ -109,6 +110,52 @@ export async function createCreditOrder(req, res) {
     }
 
     const { package_id, custom_credits, payment_method = 'transfer', payment_proof_note } = req.body || {};
+
+    if (payment_method === 'wallet') {
+      const { data: walletOrderRes, error: rpcErr } = await req.db.rpc('buy_ai_credits_with_wallet', {
+        p_provider_id: provider.id,
+        p_package_id: package_id && package_id !== 'custom' ? package_id : null,
+        p_custom_credits: !package_id || package_id === 'custom' ? (parseInt(custom_credits, 10) || 0) : null
+      });
+
+      if (rpcErr) {
+        if (rpcErr.message?.includes('INSUFFICIENT_WALLET_BALANCE')) {
+          return res.status(400).json({
+            success: false,
+            code: 'INSUFFICIENT_WALLET_BALANCE',
+            message: 'Saldo HolistiCare Anda tidak mencukupi untuk membeli paket Kredit AI ini. Silakan top-up Saldo terlebih dahulu.'
+          });
+        }
+        if (rpcErr.message?.includes('CREDIT_PACKAGE_NOT_FOUND')) {
+          return res.status(400).json({ success: false, message: 'Paket kredit tidak ditemukan.' });
+        }
+        if (rpcErr.message?.includes('INVALID_CUSTOM_CREDITS')) {
+          return res.status(400).json({ success: false, message: 'Jumlah kredit custom di luar batas ketentuan.' });
+        }
+        if (rpcErr.message?.includes('buy_ai_credits_with_wallet')) {
+          return res.status(400).json({
+            success: false,
+            message: 'Fitur beli kredit instan via Saldo HolistiCare belum dimigrasi di Supabase. Jalankan server/schema.sql terbaru.'
+          });
+        }
+        throw rpcErr;
+      }
+
+      await createNotification(req.db, {
+        userId: req.user.id,
+        type: 'credit_order_approved',
+        title: 'Pembelian Kredit AI Lunas via Saldo',
+        message: `${walletOrderRes.credits_amount} kredit (${walletOrderRes.package_name}) langsung ditambahkan ke akun praktek. Sisa Saldo HolistiCare: Rp ${Number(walletOrderRes.balance_after || 0).toLocaleString('id-ID')}.`,
+        targetTab: 'provider'
+      });
+
+      return res.json({
+        success: true,
+        paid_with_wallet: true,
+        result: walletOrderRes
+      });
+    }
+
     const pricing = await loadCreditPricing(req.db);
 
     let packageName = '';
@@ -284,7 +331,9 @@ export async function getAdminOverview(req, res) {
       bookingFeeConfig,
       paymentTxRes,
       vouchersRes,
-      credAssistRes
+      credAssistRes,
+      walletTopupsRes,
+      walletsSummaryRes
     ] = await Promise.all([
       req.db
         .from('providers')
@@ -318,7 +367,15 @@ export async function getAdminOverview(req, res) {
         .from('credential_assist_requests')
         .select('*, providers(name, provider_kind, verification_status, str_number, sip_number)')
         .order('created_at', { ascending: false })
-        .limit(100)
+        .limit(100),
+      req.db
+        .from('wallet_topup_orders')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100),
+      req.db
+        .from('user_wallets')
+        .select('user_id, balance_idr, total_topup_idr, total_spent_idr, total_refunded_idr')
     ]);
 
     const providers = providersRes.error ? [] : (providersRes.data || []);
@@ -327,6 +384,42 @@ export async function getAdminOverview(req, res) {
     const paymentTransactions = paymentTxRes.error ? [] : (paymentTxRes.data || []);
     const creditVouchers = vouchersRes.error ? [] : (vouchersRes.data || []);
     const credentialRequests = credAssistRes.error ? [] : (credAssistRes.data || []);
+    const rawWalletTopups = walletTopupsRes.error ? [] : (walletTopupsRes.data || []);
+    const walletRows = walletsSummaryRes.error ? [] : (walletsSummaryRes.data || []);
+
+    // Perkaya walletTopupOrders & userWallets dengan profil pengguna
+    const walletUserIds = [
+      ...new Set([
+        ...rawWalletTopups.map((t) => t.user_id).filter(Boolean),
+        ...walletRows.map((w) => w.user_id).filter(Boolean)
+      ])
+    ];
+    let profileMap = new Map();
+    if (walletUserIds.length > 0) {
+      const { data: profList } = await req.db
+        .from('profiles')
+        .select('id, full_name, phone, role')
+        .in('id', walletUserIds);
+      (profList || []).forEach((pr) => profileMap.set(pr.id, pr));
+    }
+
+    const walletTopupOrders = rawWalletTopups.map((ord) => ({
+      ...ord,
+      profile: profileMap.get(ord.user_id) || null
+    }));
+
+    const userWallets = walletRows
+      .map((w) => ({
+        ...w,
+        profile: profileMap.get(w.user_id) || null
+      }))
+      .sort((a, b) => Number(b.balance_idr || 0) - Number(a.balance_idr || 0));
+
+    const pendingWalletTopups = walletTopupOrders.filter((t) => t.status === 'pending').length;
+    const paidWalletTopupsRevenue = walletTopupOrders
+      .filter((t) => t.status === 'paid')
+      .reduce((sum, t) => sum + (Number(t.amount_idr) || 0), 0);
+    const totalWalletLiability = userWallets.reduce((sum, w) => sum + (Number(w.balance_idr) || 0), 0);
 
     const approvedCreditRevenue = creditOrders
       .filter((o) => o.status === 'approved')
@@ -354,7 +447,10 @@ export async function getAdminOverview(req, res) {
         approvedCreditRevenue,
         paidBookingFeeRevenue,
         pendingPaymentTransactions,
-        pendingCredentialRequests
+        pendingCredentialRequests,
+        pendingWalletTopups,
+        paidWalletTopupsRevenue,
+        totalWalletLiability
       },
       providers,
       creditOrders,
@@ -363,7 +459,9 @@ export async function getAdminOverview(req, res) {
       bookingFeeConfig,
       paymentTransactions,
       creditVouchers,
-      credentialRequests
+      credentialRequests,
+      walletTopupOrders,
+      userWallets
     });
   } catch (err) {
     console.error('getAdminOverview error:', err);
@@ -821,6 +919,21 @@ export async function handlePaymentWebhook(req, res) {
     }
 
     if (isPaid) {
+      if (String(orderCode).startsWith('HC-TOP-')) {
+        const walletResult = await settleWalletTopupByCode(supabaseAdmin, {
+          orderCode,
+          gatewayTransactionId: gatewayTxId,
+          paymentChannel,
+          rawPayload: body
+        });
+        return res.json({
+          success: true,
+          settled: true,
+          wallet_topup: true,
+          alreadyPaid: Boolean(walletResult?.already_paid)
+        });
+      }
+
       const result = await settleBookingFeeTransaction(supabaseAdmin, {
         orderCode,
         gatewayTransactionId: gatewayTxId,
@@ -831,15 +944,27 @@ export async function handlePaymentWebhook(req, res) {
     }
 
     if (isFailedOrExpired) {
-      await supabaseAdmin
-        .from('platform_payment_transactions')
-        .update({
-          status: 'expired',
-          gateway_raw_payload: body,
-          updated_at: new Date().toISOString()
-        })
-        .eq('order_code', orderCode)
-        .eq('status', 'pending');
+      if (String(orderCode).startsWith('HC-TOP-')) {
+        await supabaseAdmin
+          .from('wallet_topup_orders')
+          .update({
+            status: 'expired',
+            gateway_raw_payload: body,
+            updated_at: new Date().toISOString()
+          })
+          .eq('order_code', orderCode)
+          .eq('status', 'pending');
+      } else {
+        await supabaseAdmin
+          .from('platform_payment_transactions')
+          .update({
+            status: 'expired',
+            gateway_raw_payload: body,
+            updated_at: new Date().toISOString()
+          })
+          .eq('order_code', orderCode)
+          .eq('status', 'pending');
+      }
     }
 
     return res.json({ success: true, settled: false });

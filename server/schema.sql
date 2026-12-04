@@ -829,3 +829,638 @@ CREATE POLICY "Providers create credential assist requests" ON public.credential
 DROP POLICY IF EXISTS "Providers cancel own and admins update credential assist requests" ON public.credential_assist_requests;
 CREATE POLICY "Providers cancel own and admins update credential assist requests" ON public.credential_assist_requests
   FOR UPDATE USING (user_id = auth.uid() OR public.is_platform_admin());
+
+-- 8G. Sistem Saldo HolistiCare (Closed-Loop Platform Credit untuk Pasien & Penyedia Jasa)
+CREATE TABLE IF NOT EXISTS public.user_wallets (
+    user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+    balance_idr BIGINT NOT NULL DEFAULT 0 CHECK (balance_idr >= 0),
+    total_topup_idr BIGINT NOT NULL DEFAULT 0 CHECK (total_topup_idr >= 0),
+    total_spent_idr BIGINT NOT NULL DEFAULT 0 CHECK (total_spent_idr >= 0),
+    total_refunded_idr BIGINT NOT NULL DEFAULT 0 CHECK (total_refunded_idr >= 0),
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.wallet_topup_orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_code TEXT UNIQUE NOT NULL,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    amount_idr INTEGER NOT NULL CHECK (amount_idr > 0),
+    gateway_name TEXT NOT NULL DEFAULT 'manual_ready' CHECK (gateway_name IN ('manual_ready', 'midtrans', 'xendit')),
+    payment_channel TEXT DEFAULT 'qris',
+    gateway_transaction_id TEXT,
+    gateway_payment_url TEXT,
+    gateway_qr_string TEXT,
+    gateway_raw_payload JSONB DEFAULT '{}'::jsonb,
+    payment_proof_note TEXT,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'expired', 'failed', 'cancelled')),
+    admin_note TEXT,
+    approved_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    expires_at TIMESTAMP WITH TIME ZONE,
+    paid_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS public.wallet_transactions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    tx_type TEXT NOT NULL CHECK (
+        tx_type IN ('topup', 'booking_payment', 'credit_purchase', 'booking_refund', 'admin_adjustment')
+    ),
+    direction TEXT NOT NULL CHECK (direction IN ('credit', 'debit')),
+    amount_idr INTEGER NOT NULL CHECK (amount_idr > 0),
+    balance_before BIGINT NOT NULL,
+    balance_after BIGINT NOT NULL,
+    reference_code TEXT,
+    reference_id TEXT,
+    idempotency_key TEXT UNIQUE,
+    description TEXT NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_wallet_topup_user ON public.wallet_topup_orders (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_wallet_topup_status ON public.wallet_topup_orders (status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_wallet_tx_user ON public.wallet_transactions (user_id, created_at DESC);
+
+ALTER TABLE public.user_wallets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wallet_topup_orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.wallet_transactions ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Users and admins view own wallet" ON public.user_wallets;
+CREATE POLICY "Users and admins view own wallet" ON public.user_wallets
+  FOR SELECT USING (user_id = auth.uid() OR public.is_platform_admin());
+
+DROP POLICY IF EXISTS "Users and admins view own topup orders" ON public.wallet_topup_orders;
+CREATE POLICY "Users and admins view own topup orders" ON public.wallet_topup_orders
+  FOR SELECT USING (user_id = auth.uid() OR public.is_platform_admin());
+
+DROP POLICY IF EXISTS "Users create own topup orders" ON public.wallet_topup_orders;
+CREATE POLICY "Users create own topup orders" ON public.wallet_topup_orders
+  FOR INSERT WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "Users cancel own and admins update topup orders" ON public.wallet_topup_orders;
+CREATE POLICY "Users cancel own and admins update topup orders" ON public.wallet_topup_orders
+  FOR UPDATE USING (user_id = auth.uid() OR public.is_platform_admin());
+
+DROP POLICY IF EXISTS "Users and admins view own wallet transactions" ON public.wallet_transactions;
+CREATE POLICY "Users and admins view own wallet transactions" ON public.wallet_transactions
+  FOR SELECT USING (user_id = auth.uid() OR public.is_platform_admin());
+
+-- Atomik: Bayar biaya reservasi booking memakai Saldo HolistiCare
+CREATE OR REPLACE FUNCTION public.pay_booking_with_wallet(p_booking_id UUID)
+RETURNS JSONB AS $$
+DECLARE
+  v_uid UUID;
+  v_booking public.bookings%ROWTYPE;
+  v_amount INTEGER;
+  v_balance_before BIGINT;
+  v_balance_after BIGINT;
+  v_tx_id UUID;
+  v_idemp TEXT := 'BOOKING_PAY:' || p_booking_id::TEXT;
+BEGIN
+  v_uid := auth.uid();
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHORIZED';
+  END IF;
+
+  SELECT * INTO v_booking
+  FROM public.bookings
+  WHERE id = p_booking_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'BOOKING_NOT_FOUND';
+  END IF;
+
+  IF v_booking.patient_user_id IS DISTINCT FROM v_uid AND NOT public.is_platform_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+
+  IF v_booking.platform_fee_status = 'paid' THEN
+    SELECT balance_idr INTO v_balance_after FROM public.user_wallets WHERE user_id = v_booking.patient_user_id;
+    RETURN jsonb_build_object(
+      'already_paid', true,
+      'amount_idr', COALESCE(v_booking.platform_fee_amount, 0),
+      'balance_after', COALESCE(v_balance_after, 0)
+    );
+  END IF;
+
+  v_amount := COALESCE(v_booking.platform_fee_amount, 0);
+  IF v_amount <= 0 THEN
+    RAISE EXCEPTION 'NO_PAYMENT_REQUIRED';
+  END IF;
+
+  INSERT INTO public.user_wallets (user_id, balance_idr)
+  VALUES (v_booking.patient_user_id, 0)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  SELECT balance_idr INTO v_balance_before
+  FROM public.user_wallets
+  WHERE user_id = v_booking.patient_user_id
+  FOR UPDATE;
+
+  IF v_balance_before < v_amount THEN
+    RAISE EXCEPTION 'INSUFFICIENT_WALLET_BALANCE';
+  END IF;
+
+  v_balance_after := v_balance_before - v_amount;
+
+  UPDATE public.user_wallets
+  SET balance_idr = v_balance_after,
+      total_spent_idr = total_spent_idr + v_amount,
+      updated_at = timezone('utc'::text, now())
+  WHERE user_id = v_booking.patient_user_id;
+
+  INSERT INTO public.wallet_transactions (
+    user_id, tx_type, direction, amount_idr, balance_before, balance_after,
+    reference_code, reference_id, idempotency_key, description
+  )
+  VALUES (
+    v_booking.patient_user_id,
+    'booking_payment',
+    'debit',
+    v_amount,
+    v_balance_before,
+    v_balance_after,
+    NULL,
+    p_booking_id::TEXT,
+    v_idemp,
+    'Pembayaran biaya reservasi booking #' || LEFT(p_booking_id::TEXT, 8)
+  )
+  RETURNING id INTO v_tx_id;
+
+  UPDATE public.bookings
+  SET status = CASE WHEN status = 'awaiting_payment' THEN 'pending' ELSE status END,
+      platform_fee_status = 'paid',
+      platform_fee_paid_at = timezone('utc'::text, now()),
+      updated_at = timezone('utc'::text, now())
+  WHERE id = p_booking_id;
+
+  UPDATE public.platform_payment_transactions
+  SET status = 'paid',
+      payment_channel = 'wallet',
+      paid_at = timezone('utc'::text, now()),
+      updated_at = timezone('utc'::text, now())
+  WHERE booking_id = p_booking_id
+    AND status = 'pending';
+
+  RETURN jsonb_build_object(
+    'already_paid', false,
+    'tx_id', v_tx_id,
+    'amount_idr', v_amount,
+    'balance_before', v_balance_before,
+    'balance_after', v_balance_after
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.pay_booking_with_wallet(UUID) TO authenticated;
+
+-- Atomik: Refund otomatis biaya reservasi ke Saldo HolistiCare pasien (idempoten)
+CREATE OR REPLACE FUNCTION public.refund_booking_to_wallet(
+  p_booking_id UUID,
+  p_reason TEXT DEFAULT 'Booking dibatalkan oleh penyedia layanan.'
+)
+RETURNS JSONB AS $$
+DECLARE
+  v_uid UUID;
+  v_booking public.bookings%ROWTYPE;
+  v_owner_id UUID;
+  v_amount INTEGER;
+  v_balance_before BIGINT;
+  v_balance_after BIGINT;
+  v_existing_tx UUID;
+  v_idemp TEXT := 'BOOKING_REFUND:' || p_booking_id::TEXT;
+BEGIN
+  v_uid := auth.uid();
+  IF v_uid IS NULL AND COALESCE(current_setting('request.jwt.claim.role', true), '') <> 'service_role' THEN
+    RAISE EXCEPTION 'UNAUTHORIZED';
+  END IF;
+
+  SELECT * INTO v_booking
+  FROM public.bookings
+  WHERE id = p_booking_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'BOOKING_NOT_FOUND';
+  END IF;
+
+  SELECT owner_id INTO v_owner_id FROM public.providers WHERE id = v_booking.provider_id;
+  IF v_uid IS NOT NULL
+     AND v_uid IS DISTINCT FROM v_owner_id
+     AND NOT public.is_platform_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+
+  SELECT id INTO v_existing_tx FROM public.wallet_transactions WHERE idempotency_key = v_idemp;
+  IF v_existing_tx IS NOT NULL THEN
+    SELECT balance_idr INTO v_balance_after FROM public.user_wallets WHERE user_id = v_booking.patient_user_id;
+    RETURN jsonb_build_object('already_refunded', true, 'balance_after', COALESCE(v_balance_after, 0));
+  END IF;
+
+  v_amount := COALESCE(v_booking.platform_fee_amount, 0);
+  IF v_booking.patient_user_id IS NULL OR v_amount <= 0 THEN
+    RETURN jsonb_build_object('refunded', false, 'reason', 'NO_REFUNDABLE_AMOUNT');
+  END IF;
+
+  IF v_booking.platform_fee_status NOT IN ('paid', 'refunded') THEN
+    RETURN jsonb_build_object('refunded', false, 'reason', 'NOT_PAID');
+  END IF;
+
+  INSERT INTO public.user_wallets (user_id, balance_idr)
+  VALUES (v_booking.patient_user_id, 0)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  SELECT balance_idr INTO v_balance_before
+  FROM public.user_wallets
+  WHERE user_id = v_booking.patient_user_id
+  FOR UPDATE;
+
+  v_balance_after := v_balance_before + v_amount;
+
+  UPDATE public.user_wallets
+  SET balance_idr = v_balance_after,
+      total_refunded_idr = total_refunded_idr + v_amount,
+      updated_at = timezone('utc'::text, now())
+  WHERE user_id = v_booking.patient_user_id;
+
+  INSERT INTO public.wallet_transactions (
+    user_id, tx_type, direction, amount_idr, balance_before, balance_after,
+    reference_code, reference_id, idempotency_key, description
+  )
+  VALUES (
+    v_booking.patient_user_id,
+    'booking_refund',
+    'credit',
+    v_amount,
+    v_balance_before,
+    v_balance_after,
+    NULL,
+    p_booking_id::TEXT,
+    v_idemp,
+    'Refund otomatis ke Saldo HolistiCare: ' || COALESCE(NULLIF(TRIM(p_reason), ''), 'Booking dibatalkan')
+  );
+
+  UPDATE public.bookings
+  SET platform_fee_status = 'refunded',
+      updated_at = timezone('utc'::text, now())
+  WHERE id = p_booking_id;
+
+  UPDATE public.platform_payment_transactions
+  SET status = 'refunded',
+      refunded_at = timezone('utc'::text, now()),
+      refund_reason = COALESCE(NULLIF(TRIM(p_reason), ''), 'Booking dibatalkan'),
+      updated_at = timezone('utc'::text, now())
+  WHERE booking_id = p_booking_id
+    AND status = 'paid';
+
+  RETURN jsonb_build_object(
+    'refunded', true,
+    'amount_idr', v_amount,
+    'balance_before', v_balance_before,
+    'balance_after', v_balance_after
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.refund_booking_to_wallet(UUID, TEXT) TO authenticated;
+
+-- Atomik: Beli Paket / Custom Kredit AI memakai Saldo HolistiCare milik Penyedia Jasa
+CREATE OR REPLACE FUNCTION public.buy_ai_credits_with_wallet(
+  p_provider_id UUID,
+  p_package_id TEXT DEFAULT NULL,
+  p_custom_credits INTEGER DEFAULT NULL
+)
+RETURNS JSONB AS $$
+DECLARE
+  v_uid UUID;
+  v_prov public.providers%ROWTYPE;
+  v_pricing JSONB;
+  v_pkg JSONB;
+  v_pkg_item JSONB;
+  v_pkg_name TEXT;
+  v_credits_amount INTEGER;
+  v_price_idr INTEGER;
+  v_min_custom INTEGER;
+  v_unit_price INTEGER;
+  v_wallet_before BIGINT;
+  v_wallet_after BIGINT;
+  v_credits_before INTEGER;
+  v_credits_after INTEGER;
+  v_order_id UUID;
+BEGIN
+  v_uid := auth.uid();
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHORIZED';
+  END IF;
+
+  SELECT * INTO v_prov
+  FROM public.providers
+  WHERE id = p_provider_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PROVIDER_NOT_FOUND';
+  END IF;
+
+  IF v_prov.owner_id IS DISTINCT FROM v_uid AND NOT public.is_platform_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+
+  SELECT value INTO v_pricing FROM public.platform_settings WHERE key = 'ai_credit_pricing';
+  IF v_pricing IS NULL THEN
+    v_pricing := '{
+      "custom_unit_price": 5000,
+      "min_custom_credits": 5,
+      "packages": [
+        {"id": "starter", "name": "Starter 20", "credits": 20, "price": 95000},
+        {"id": "praktek", "name": "Praktek 50", "credits": 50, "price": 225000},
+        {"id": "klinik", "name": "Klinik 150", "credits": 150, "price": 600000}
+      ]
+    }'::jsonb;
+  END IF;
+
+  IF p_package_id IS NOT NULL AND p_package_id <> '' AND p_package_id <> 'custom' THEN
+    FOR v_pkg_item IN SELECT * FROM jsonb_array_elements(COALESCE(v_pricing->'packages', '[]'::jsonb)) LOOP
+      IF v_pkg_item->>'id' = p_package_id THEN
+        v_pkg := v_pkg_item;
+        EXIT;
+      END IF;
+    END LOOP;
+
+    IF v_pkg IS NULL THEN
+      RAISE EXCEPTION 'CREDIT_PACKAGE_NOT_FOUND';
+    END IF;
+
+    v_pkg_name := v_pkg->>'name';
+    v_credits_amount := (v_pkg->>'credits')::INTEGER;
+    v_price_idr := (v_pkg->>'price')::INTEGER;
+  ELSE
+    v_min_custom := GREATEST(1, COALESCE((v_pricing->>'min_custom_credits')::INTEGER, 5));
+    v_unit_price := GREATEST(100, COALESCE((v_pricing->>'custom_unit_price')::INTEGER, 5000));
+    v_credits_amount := COALESCE(p_custom_credits, 0);
+
+    IF v_credits_amount < v_min_custom OR v_credits_amount > 10000 THEN
+      RAISE EXCEPTION 'INVALID_CUSTOM_CREDITS';
+    END IF;
+
+    v_pkg_name := 'Kredit Custom (' || v_credits_amount || ' Kredit)';
+    v_price_idr := v_credits_amount * v_unit_price;
+  END IF;
+
+  IF v_price_idr <= 0 OR v_credits_amount <= 0 THEN
+    RAISE EXCEPTION 'INVALID_CREDIT_PRICING';
+  END IF;
+
+  INSERT INTO public.user_wallets (user_id, balance_idr)
+  VALUES (v_prov.owner_id, 0)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  SELECT balance_idr INTO v_wallet_before
+  FROM public.user_wallets
+  WHERE user_id = v_prov.owner_id
+  FOR UPDATE;
+
+  IF v_wallet_before < v_price_idr THEN
+    RAISE EXCEPTION 'INSUFFICIENT_WALLET_BALANCE';
+  END IF;
+
+  v_wallet_after := v_wallet_before - v_price_idr;
+  v_credits_before := COALESCE(v_prov.ai_credits, 0);
+  v_credits_after := v_credits_before + v_credits_amount;
+
+  UPDATE public.user_wallets
+  SET balance_idr = v_wallet_after,
+      total_spent_idr = total_spent_idr + v_price_idr,
+      updated_at = timezone('utc'::text, now())
+  WHERE user_id = v_prov.owner_id;
+
+  INSERT INTO public.ai_credit_orders (
+    provider_id, user_id, package_name, credits_amount, price_idr,
+    payment_method, payment_proof_note, status, approved_at
+  )
+  VALUES (
+    p_provider_id, v_prov.owner_id, v_pkg_name, v_credits_amount, v_price_idr,
+    'wallet', 'Dibayar instan via Saldo HolistiCare', 'approved', timezone('utc'::text, now())
+  )
+  RETURNING id INTO v_order_id;
+
+  UPDATE public.providers
+  SET ai_credits = v_credits_after,
+      updated_at = timezone('utc'::text, now())
+  WHERE id = p_provider_id;
+
+  INSERT INTO public.ai_credit_ledger (
+    provider_id, delta, balance_after, reason, reference_id
+  )
+  VALUES (
+    p_provider_id, v_credits_amount, v_credits_after,
+    'Beli instan via Saldo HolistiCare: ' || v_pkg_name,
+    v_order_id::TEXT
+  );
+
+  INSERT INTO public.wallet_transactions (
+    user_id, tx_type, direction, amount_idr, balance_before, balance_after,
+    reference_code, reference_id, idempotency_key, description
+  )
+  VALUES (
+    v_prov.owner_id, 'credit_purchase', 'debit', v_price_idr, v_wallet_before, v_wallet_after,
+    NULL, v_order_id::TEXT, 'CREDIT_ORDER:' || v_order_id::TEXT,
+    'Pembelian ' || v_pkg_name || ' (' || v_credits_amount || ' Kredit AI)'
+  );
+
+  RETURN jsonb_build_object(
+    'order_id', v_order_id,
+    'package_name', v_pkg_name,
+    'credits_amount', v_credits_amount,
+    'price_idr', v_price_idr,
+    'balance_after', v_wallet_after,
+    'ai_credits_after', v_credits_after
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.buy_ai_credits_with_wallet(UUID, TEXT, INTEGER) TO authenticated;
+
+-- Atomik: Selesaikan order top-up Saldo HolistiCare (idempoten, via Admin atau Webhook Gateway)
+CREATE OR REPLACE FUNCTION public.settle_wallet_topup_order(
+  p_order_code TEXT,
+  p_gateway_tx_id TEXT DEFAULT NULL,
+  p_payment_channel TEXT DEFAULT NULL,
+  p_raw_payload JSONB DEFAULT NULL,
+  p_admin_note TEXT DEFAULT NULL
+)
+RETURNS JSONB AS $$
+DECLARE
+  v_order public.wallet_topup_orders%ROWTYPE;
+  v_balance_before BIGINT;
+  v_balance_after BIGINT;
+  v_idemp TEXT;
+  v_existing_tx UUID;
+BEGIN
+  IF COALESCE(current_setting('request.jwt.claim.role', true), '') <> 'service_role'
+     AND NOT public.is_platform_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+
+  SELECT * INTO v_order
+  FROM public.wallet_topup_orders
+  WHERE order_code = p_order_code
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'TOPUP_ORDER_NOT_FOUND';
+  END IF;
+
+  v_idemp := 'TOPUP:' || v_order.order_code;
+  SELECT id INTO v_existing_tx FROM public.wallet_transactions WHERE idempotency_key = v_idemp;
+  IF v_order.status = 'paid' OR v_existing_tx IS NOT NULL THEN
+    SELECT balance_idr INTO v_balance_after FROM public.user_wallets WHERE user_id = v_order.user_id;
+    RETURN jsonb_build_object(
+      'already_paid', true,
+      'order_id', v_order.id,
+      'order_code', v_order.order_code,
+      'amount_idr', v_order.amount_idr,
+      'balance_after', COALESCE(v_balance_after, 0)
+    );
+  END IF;
+
+  INSERT INTO public.user_wallets (user_id, balance_idr)
+  VALUES (v_order.user_id, 0)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  SELECT balance_idr INTO v_balance_before
+  FROM public.user_wallets
+  WHERE user_id = v_order.user_id
+  FOR UPDATE;
+
+  v_balance_after := v_balance_before + v_order.amount_idr;
+
+  UPDATE public.user_wallets
+  SET balance_idr = v_balance_after,
+      total_topup_idr = total_topup_idr + v_order.amount_idr,
+      updated_at = timezone('utc'::text, now())
+  WHERE user_id = v_order.user_id;
+
+  INSERT INTO public.wallet_transactions (
+    user_id, tx_type, direction, amount_idr, balance_before, balance_after,
+    reference_code, reference_id, idempotency_key, description
+  )
+  VALUES (
+    v_order.user_id,
+    'topup',
+    'credit',
+    v_order.amount_idr,
+    v_balance_before,
+    v_balance_after,
+    v_order.order_code,
+    v_order.id::TEXT,
+    v_idemp,
+    'Top-Up Saldo HolistiCare (' || COALESCE(p_payment_channel, v_order.payment_channel, v_order.gateway_name) || ')'
+  );
+
+  UPDATE public.wallet_topup_orders
+  SET status = 'paid',
+      paid_at = timezone('utc'::text, now()),
+      updated_at = timezone('utc'::text, now()),
+      gateway_transaction_id = COALESCE(p_gateway_tx_id, gateway_transaction_id),
+      payment_channel = COALESCE(p_payment_channel, payment_channel),
+      gateway_raw_payload = COALESCE(p_raw_payload, gateway_raw_payload),
+      admin_note = COALESCE(NULLIF(TRIM(p_admin_note), ''), admin_note),
+      approved_by = COALESCE(auth.uid(), approved_by)
+  WHERE id = v_order.id;
+
+  RETURN jsonb_build_object(
+    'already_paid', false,
+    'order_id', v_order.id,
+    'order_code', v_order.order_code,
+    'user_id', v_order.user_id,
+    'amount_idr', v_order.amount_idr,
+    'balance_before', v_balance_before,
+    'balance_after', v_balance_after
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.settle_wallet_topup_order(TEXT, TEXT, TEXT, JSONB, TEXT) TO authenticated;
+
+-- Atomik: Penyesuaian Saldo HolistiCare oleh Admin Platform (Kompensasi / Koreksi)
+CREATE OR REPLACE FUNCTION public.admin_adjust_user_wallet(
+  p_target_user_id UUID,
+  p_direction TEXT,
+  p_amount_idr INTEGER,
+  p_description TEXT DEFAULT 'Penyesuaian Saldo oleh Admin Platform'
+)
+RETURNS JSONB AS $$
+DECLARE
+  v_balance_before BIGINT;
+  v_balance_after BIGINT;
+  v_tx_id UUID;
+BEGIN
+  IF NOT public.is_platform_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN';
+  END IF;
+
+  IF p_direction NOT IN ('credit', 'debit') OR COALESCE(p_amount_idr, 0) <= 0 THEN
+    RAISE EXCEPTION 'INVALID_ADJUSTMENT_PARAMS';
+  END IF;
+
+  INSERT INTO public.user_wallets (user_id, balance_idr)
+  VALUES (p_target_user_id, 0)
+  ON CONFLICT (user_id) DO NOTHING;
+
+  SELECT balance_idr INTO v_balance_before
+  FROM public.user_wallets
+  WHERE user_id = p_target_user_id
+  FOR UPDATE;
+
+  IF p_direction = 'debit' THEN
+    IF v_balance_before < p_amount_idr THEN
+      RAISE EXCEPTION 'INSUFFICIENT_WALLET_BALANCE';
+    END IF;
+    v_balance_after := v_balance_before - p_amount_idr;
+    UPDATE public.user_wallets
+    SET balance_idr = v_balance_after,
+        total_spent_idr = total_spent_idr + p_amount_idr,
+        updated_at = timezone('utc'::text, now())
+    WHERE user_id = p_target_user_id;
+  ELSE
+    v_balance_after := v_balance_before + p_amount_idr;
+    UPDATE public.user_wallets
+    SET balance_idr = v_balance_after,
+        total_topup_idr = total_topup_idr + p_amount_idr,
+        updated_at = timezone('utc'::text, now())
+    WHERE user_id = p_target_user_id;
+  END IF;
+
+  INSERT INTO public.wallet_transactions (
+    user_id, tx_type, direction, amount_idr, balance_before, balance_after,
+    reference_code, reference_id, idempotency_key, description
+  )
+  VALUES (
+    p_target_user_id,
+    'admin_adjustment',
+    p_direction,
+    p_amount_idr,
+    v_balance_before,
+    v_balance_after,
+    NULL,
+    auth.uid()::TEXT,
+    'ADMIN_ADJ:' || gen_random_uuid()::TEXT,
+    COALESCE(NULLIF(TRIM(p_description), ''), 'Penyesuaian Saldo oleh Admin Platform')
+  )
+  RETURNING id INTO v_tx_id;
+
+  RETURN jsonb_build_object(
+    'tx_id', v_tx_id,
+    'balance_before', v_balance_before,
+    'balance_after', v_balance_after,
+    'amount_idr', p_amount_idr,
+    'direction', p_direction
+  );
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+GRANT EXECUTE ON FUNCTION public.admin_adjust_user_wallet(UUID, TEXT, INTEGER, TEXT) TO authenticated;

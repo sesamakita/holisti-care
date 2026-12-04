@@ -19,7 +19,8 @@ import {
   X,
   Flag,
   QrCode,
-  CreditCard
+  CreditCard,
+  Wallet
 } from 'lucide-react';
 import {
   apiGetMyBookings,
@@ -29,16 +30,19 @@ import {
   apiRescheduleBooking,
   apiReviewBooking,
   apiUpdateMe,
-  apiCreateReport
+  apiCreateReport,
+  apiGetMyWallet
 } from '../services/api';
 import { BOOKING_STATUS_META, PROVIDER_KIND_MAP, formatRupiah } from '../utils/holisticareHelpers';
 import RegionSelector from './RegionSelector';
 import { useUiDialog } from './UiDialogProvider';
+import WalletSection from './WalletSection';
 
 export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNotifications }) {
   const { uiAlert } = useUiDialog();
-  const [subTab, setSubTab] = useState('bookings'); // 'bookings' | 'profile'
+  const [subTab, setSubTab] = useState('bookings'); // 'bookings' | 'wallet' | 'profile'
   const [bookings, setBookings] = useState([]);
+  const [walletBalance, setWalletBalance] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reportTarget, setReportTarget] = useState(null);
@@ -110,6 +114,17 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
     return () => document.body.classList.remove('printing-receipt');
   }, [printingInvoiceBooking, printingSummaryBooking]);
 
+  const loadWalletBalance = useCallback(async () => {
+    try {
+      const res = await apiGetMyWallet();
+      if (res?.wallet) {
+        setWalletBalance(Number(res.wallet.balance_idr || 0));
+      }
+    } catch {
+      // non-blocking
+    }
+  }, []);
+
   const loadBookings = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -125,7 +140,8 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
 
   useEffect(() => {
     loadBookings();
-  }, [loadBookings]);
+    loadWalletBalance();
+  }, [loadBookings, loadWalletBalance]);
 
   const handleConfirmCancel = async (e) => {
     e.preventDefault();
@@ -147,13 +163,21 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
 
   const openBookingPaymentModal = async (booking) => {
     setPaymentLoading(true);
-    setPaymentModal({ booking, transaction: booking.payment_transaction || null, config: null });
+    setPaymentModal({
+      booking,
+      transaction: booking.payment_transaction || null,
+      config: null,
+      walletBalanceIdr: walletBalance ?? 0
+    });
     try {
       const res = await apiGetBookingPayment(booking.id);
+      const nextBal = Number(res.wallet_balance_idr ?? walletBalance ?? 0);
+      setWalletBalance(nextBal);
       setPaymentModal({
         booking: res.booking || booking,
         transaction: res.payment_transaction || null,
-        config: res.booking_fee_config || null
+        config: res.booking_fee_config || null,
+        walletBalanceIdr: nextBal
       });
     } catch (err) {
       uiAlert(err.message);
@@ -163,13 +187,22 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
     }
   };
 
-  const handleConfirmModalPayment = async () => {
+  const handleConfirmModalPayment = async (channel = 'qris') => {
     if (!paymentModal?.booking) return;
     setConfirmingPayment(true);
     try {
-      await apiConfirmBookingPayment(paymentModal.booking.id, 'qris');
+      const res = await apiConfirmBookingPayment(paymentModal.booking.id, channel);
+      if (res?.wallet_balance_after !== undefined && res?.wallet_balance_after !== null) {
+        setWalletBalance(Number(res.wallet_balance_after));
+      } else {
+        loadWalletBalance();
+      }
       setPaymentModal(null);
-      showToast('Biaya reservasi lunas! Booking Anda diteruskan ke klinik.');
+      showToast(
+        channel === 'wallet'
+          ? 'Biaya reservasi lunas via Saldo HolistiCare! Booking diteruskan ke klinik.'
+          : 'Biaya reservasi lunas! Booking Anda diteruskan ke klinik.'
+      );
       loadBookings();
       if (onRefreshNotifications) onRefreshNotifications();
     } catch (err) {
@@ -267,7 +300,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
       </div>
 
       {/* Sub-navigation Swiss Tabs */}
-      <div className="grid grid-cols-2 border border-slate-300 bg-slate-300 gap-px">
+      <div className="grid grid-cols-1 sm:grid-cols-3 border border-slate-300 bg-slate-300 gap-px">
         <button
           type="button"
           onClick={() => setSubTab('bookings')}
@@ -280,6 +313,16 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
         </button>
         <button
           type="button"
+          onClick={() => setSubTab('wallet')}
+          className={`flex items-center justify-center gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px] ${
+            subTab === 'wallet' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'
+          }`}
+        >
+          <Wallet className="w-4 h-4" />
+          <span>Saldo ({walletBalance !== null ? formatRupiah(walletBalance) : '...'})</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setSubTab('profile')}
           className={`flex items-center justify-center gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider cursor-pointer min-h-[44px] ${
             subTab === 'profile' ? 'bg-slate-900 text-white' : 'bg-white text-slate-700 hover:bg-slate-50'
@@ -289,6 +332,13 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
           <span>Profil & Alergi Saya</span>
         </button>
       </div>
+
+      {subTab === 'wallet' && (
+        <WalletSection
+          roleHint="patient"
+          onWalletUpdated={(w) => setWalletBalance(Number(w?.balance_idr || 0))}
+        />
+      )}
 
       {subTab === 'bookings' && (
         <>
@@ -1187,6 +1237,53 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                       'Selesaikan pembayaran biaya layanan platform agar antrean Anda langsung aktif di klinik.'}
                   </p>
 
+                  {(() => {
+                    const feeAmount = Number(
+                      paymentModal.transaction?.amount_idr || paymentModal.booking?.platform_fee_amount || 0
+                    );
+                    const bal = Number(paymentModal.walletBalanceIdr ?? walletBalance ?? 0);
+                    const canPayWallet = feeAmount > 0 && bal >= feeAmount;
+                    return (
+                      <div className="p-3 bg-slate-50 border border-slate-300 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                            <Wallet className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>Saldo HolistiCare Anda</span>
+                          </span>
+                          <span className="font-mono font-extrabold text-emerald-800">
+                            {formatRupiah(bal)}
+                          </span>
+                        </div>
+                        {canPayWallet ? (
+                          <button
+                            type="button"
+                            disabled={confirmingPayment}
+                            onClick={() => handleConfirmModalPayment('wallet')}
+                            className="w-full py-2.5 px-4 bg-slate-900 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                          >
+                            {confirmingPayment && <Loader2 className="w-4 h-4 animate-spin" />}
+                            <Wallet className="w-4 h-4" />
+                            <span>Bayar 1-Klik Pakai Saldo HolistiCare</span>
+                          </button>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                            <span>Saldo belum cukup ({formatRupiah(bal)} &lt; {formatRupiah(feeAmount)}).</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPaymentModal(null);
+                                setSubTab('wallet');
+                              }}
+                              className="font-bold text-emerald-700 hover:underline cursor-pointer shrink-0"
+                            >
+                              Top-Up Saldo →
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
+
                   {paymentModal.transaction?.gateway_qr_string && (
                     <div className="p-2.5 bg-slate-50 border border-dashed border-slate-400 font-mono text-[11px] text-slate-700 break-all">
                       REF QRIS: {paymentModal.transaction.gateway_qr_string}
@@ -1207,7 +1304,7 @@ export default function PatientDashboard({ auth, onProfileUpdated, onRefreshNoti
                     <button
                       type="button"
                       disabled={confirmingPayment}
-                      onClick={handleConfirmModalPayment}
+                      onClick={() => handleConfirmModalPayment('qris')}
                       className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
                     >
                       {confirmingPayment && <Loader2 className="w-4 h-4 animate-spin" />}

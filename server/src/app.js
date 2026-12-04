@@ -9,6 +9,7 @@ import providerRoutes from './routes/providerRoutes.js';
 import bookingRoutes from './routes/bookingRoutes.js';
 import notificationRoutes from './routes/notificationRoutes.js';
 import platformRoutes from './routes/platformRoutes.js';
+import walletRoutes from './routes/walletRoutes.js';
 
 dotenv.config();
 
@@ -75,6 +76,7 @@ app.use('/api/provider', providerRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/platform', platformRoutes);
+app.use('/api/wallet', walletRoutes);
 app.use('/api/anamnesis', aiLimiter, anamnesisRoutes);
 app.use('/api/patients', patientRoutes);
 

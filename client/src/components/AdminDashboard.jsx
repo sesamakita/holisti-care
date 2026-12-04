@@ -16,7 +16,8 @@ import {
   Percent,
   Ticket,
   Copy,
-  FileCheck2
+  FileCheck2,
+  Wallet
 } from 'lucide-react';
 import {
   apiGetAdminOverview,
@@ -29,7 +30,9 @@ import {
   apiAdminUpdateBookingFeeConfig,
   apiAdminProcessPaymentTransaction,
   apiAdminProcessCredentialRequest,
-  apiAdminResolveReport
+  apiAdminResolveReport,
+  apiAdminProcessWalletTopup,
+  apiAdminAdjustWallet
 } from '../services/api';
 import {
   formatRupiah,
@@ -61,6 +64,13 @@ export default function AdminDashboard() {
   const [lastGeneratedVouchers, setLastGeneratedVouchers] = useState([]);
   const [credentialRequests, setCredentialRequests] = useState([]);
   const [credAssistDrafts, setCredAssistDrafts] = useState({});
+  const [walletTopupOrders, setWalletTopupOrders] = useState([]);
+  const [userWallets, setUserWallets] = useState([]);
+  const [adjustUserId, setAdjustUserId] = useState('');
+  const [adjustDirection, setAdjustDirection] = useState('credit');
+  const [adjustAmount, setAdjustAmount] = useState('25000');
+  const [adjustDesc, setAdjustDesc] = useState('');
+  const [submittingAdjust, setSubmittingAdjust] = useState(false);
 
   const [providerSearch, setProviderSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('all');
@@ -86,6 +96,8 @@ export default function AdminDashboard() {
       setPaymentTransactions(res.paymentTransactions || []);
       setCreditVouchers(res.creditVouchers || []);
       setCredentialRequests(res.credentialRequests || []);
+      setWalletTopupOrders(res.walletTopupOrders || []);
+      setUserWallets(res.userWallets || []);
     } catch (err) {
       uiAlert(err.message);
     } finally {
@@ -329,6 +341,67 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleProcessWalletTopup = async (order, action) => {
+    let adminNote = '';
+    if (action === 'reject') {
+      const input = await uiPrompt({
+        title: 'Tolak Order Top-Up Saldo',
+        message: `Masukkan alasan penolakan untuk ${order.order_code} (${formatRupiah(order.amount_idr)}).`,
+        label: 'Alasan Penolakan',
+        placeholder: 'cth: Dana transfer belum masuk / bukti tidak sesuai',
+        danger: true,
+        confirmText: 'Tolak Top-Up'
+      });
+      if (!input) return;
+      adminNote = input;
+    } else if (action === 'mark_paid') {
+      const ok = await uiConfirm({
+        title: 'Verifikasi Top-Up Lunas',
+        message: `Kreditkan ${formatRupiah(order.amount_idr)} ke Saldo HolistiCare milik ${order.profile?.full_name || order.user_id}?`,
+        confirmText: 'Ya, Kreditkan Saldo'
+      });
+      if (!ok) return;
+    }
+
+    try {
+      await apiAdminProcessWalletTopup(order.id, { action, admin_note: adminNote });
+      showToast(
+        action === 'mark_paid'
+          ? `Top-up ${order.order_code} diverifikasi lunas & dikreditkan.`
+          : `Order top-up ${order.order_code} diperbarui.`
+      );
+      loadOverview();
+    } catch (err) {
+      uiAlert(err.message);
+    }
+  };
+
+  const handleAdminAdjustWallet = async (e) => {
+    e.preventDefault();
+    if (!adjustUserId.trim()) {
+      uiAlert('Pilih user target terlebih dahulu.');
+      return;
+    }
+    setSubmittingAdjust(true);
+    try {
+      const res = await apiAdminAdjustWallet({
+        user_id: adjustUserId.trim(),
+        direction: adjustDirection,
+        amount_idr: Number(adjustAmount),
+        description: adjustDesc
+      });
+      showToast(
+        `Saldo berhasil disesuaikan. Saldo baru: ${formatRupiah(res?.adjustment?.balance_after || 0)}`
+      );
+      setAdjustDesc('');
+      loadOverview();
+    } catch (err) {
+      uiAlert(err.message);
+    } finally {
+      setSubmittingAdjust(false);
+    }
+  };
+
   const filteredProviders = providers.filter((p) => {
     if (providerFilter === 'pending' && p.verification_status !== 'pending') return false;
     if (providerFilter === 'verified' && p.verification_status !== 'verified') return false;
@@ -416,6 +489,7 @@ export default function AdminDashboard() {
           { id: 'providers', label: `Verifikasi STR/SIP (${stats.pendingVerifications || 0})`, icon: ShieldCheck },
           { id: 'credentials', label: `Pendampingan Izin (${stats.pendingCredentialRequests || 0}) • Belum Tersedia`, icon: FileCheck2 },
           { id: 'booking_fee', label: `Biaya Order (${stats.pendingPaymentTransactions || 0})`, icon: Percent },
+          { id: 'wallet', label: `Saldo & Top-Up (${stats.pendingWalletTopups || 0})`, icon: Wallet },
           { id: 'credits', label: `Kredit AI & Harga (${stats.pendingCreditOrders || 0})`, icon: Coins },
           { id: 'reports', label: `Pengaduan (${stats.openReports || 0})`, icon: Flag }
         ].map((t) => {
@@ -1436,6 +1510,227 @@ export default function AdminDashboard() {
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {/* TAB 2B: SALDO HOLISTICARE & TOP-UP CLOSED-LOOP */}
+      {subTab === 'wallet' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 sm:grid-cols-3 bg-slate-300 gap-px border border-slate-300">
+            <div className="bg-white p-4">
+              <span className="swiss-label block">Total Saldo Aktif User</span>
+              <span className="text-xl font-extrabold font-mono text-slate-900 mt-1 block">
+                {formatRupiah(stats.totalWalletLiability || 0)}
+              </span>
+              <span className="text-[11px] text-slate-500">Closed-loop credit mengendap</span>
+            </div>
+            <div className="bg-white p-4">
+              <span className="swiss-label block">Top-Up Menunggu Verifikasi</span>
+              <span className="text-xl font-extrabold font-mono text-amber-700 mt-1 block">
+                {stats.pendingWalletTopups || 0}
+              </span>
+              <span className="text-[11px] text-slate-500">Perlu konfirmasi manual / webhook</span>
+            </div>
+            <div className="bg-white p-4">
+              <span className="swiss-label block">Total Top-Up Terkonfirmasi</span>
+              <span className="text-xl font-extrabold font-mono text-emerald-700 mt-1 block">
+                {formatRupiah(stats.paidWalletTopupsRevenue || 0)}
+              </span>
+              <span className="text-[11px] text-slate-500">Omzet deposit masuk</span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {/* Daftar Order Top-Up Saldo HolistiCare */}
+            <div className="lg:col-span-7 bg-white border border-slate-300">
+              <div className="p-4 border-b border-slate-300 bg-slate-50">
+                <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                  Order Top-Up Saldo HolistiCare ({walletTopupOrders.length})
+                </h2>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Verifikasi transfer/QRIS manual atau pantau order Midtrans/Xendit (`HC-TOP-*`).
+                </p>
+              </div>
+              <div className="divide-y divide-slate-200 max-h-[540px] overflow-y-auto">
+                {walletTopupOrders.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500">
+                    Belum ada pengajuan top-up Saldo HolistiCare.
+                  </div>
+                ) : (
+                  walletTopupOrders.map((ord) => (
+                    <div key={ord.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-mono font-extrabold text-slate-900">{ord.order_code}</span>
+                          <span
+                            className={`px-2 py-0.5 text-[10px] font-bold uppercase border ${
+                              ord.status === 'paid'
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                                : ord.status === 'pending'
+                                  ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                  : 'bg-slate-100 text-slate-600 border-slate-300'
+                            }`}
+                          >
+                            {ord.status}
+                          </span>
+                          <span className="text-[10px] font-mono uppercase text-slate-500 border border-slate-200 px-1.5 py-0.5">
+                            {ord.gateway_name} • {ord.payment_channel || 'qris'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-700">
+                          <strong>{ord.profile?.full_name || ord.user_id}</strong> ({ord.profile?.role || 'user'}) •{' '}
+                          <strong className="font-mono text-emerald-700">{formatRupiah(ord.amount_idr)}</strong>
+                        </p>
+                        {ord.payment_proof_note && (
+                          <p className="text-[11px] text-slate-600 bg-slate-50 px-2 py-1 border border-slate-200">
+                            Catatan/Ref: {ord.payment_proof_note}
+                          </p>
+                        )}
+                      </div>
+                      {ord.status === 'pending' && (
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleProcessWalletTopup(ord, 'mark_paid')}
+                            className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                          >
+                            Verifikasi Lunas
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleProcessWalletTopup(ord, 'reject')}
+                            className="px-2.5 py-1.5 bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                          >
+                            Tolak
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
+            {/* Penyesuaian Saldo & Daftar Dompet Aktif */}
+            <div className="lg:col-span-5 space-y-5">
+              <form onSubmit={handleAdminAdjustWallet} className="bg-white border border-slate-300 p-5 space-y-3.5">
+                <div className="pb-2 border-b border-slate-200">
+                  <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                    Kompensasi / Penyesuaian Saldo User
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Tambah bonus/kompensasi atau koreksi saldo akun pasien maupun penyedia jasa.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block swiss-label mb-1">ID / Pilih Akun User *</label>
+                  <input
+                    type="text"
+                    required
+                    list="wallet-user-options"
+                    value={adjustUserId}
+                    onChange={(e) => setAdjustUserId(e.target.value)}
+                    placeholder="Masukkan UUID user atau pilih dari daftar..."
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 bg-white"
+                  />
+                  <datalist id="wallet-user-options">
+                    {userWallets.map((w) => (
+                      <option key={w.user_id} value={w.user_id}>
+                        {w.profile?.full_name || w.user_id} ({w.profile?.role || 'user'}) — Saldo {formatRupiah(w.balance_idr)}
+                      </option>
+                    ))}
+                    {providers.map((p) => (
+                      <option key={`prov-${p.id}`} value={p.owner_id}>
+                        Mitra: {p.name}
+                      </option>
+                    ))}
+                  </datalist>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block swiss-label mb-1">Arah Mutasi</label>
+                    <select
+                      value={adjustDirection}
+                      onChange={(e) => setAdjustDirection(e.target.value)}
+                      className="w-full px-3 py-2 text-xs border border-slate-300 bg-white"
+                    >
+                      <option value="credit">+ Tambah Saldo</option>
+                      <option value="debit">- Kurangi Saldo</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block swiss-label mb-1">Nominal (Rp) *</label>
+                    <input
+                      type="number"
+                      required
+                      min={1000}
+                      step={500}
+                      value={adjustAmount}
+                      onChange={(e) => setAdjustAmount(e.target.value)}
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block swiss-label mb-1">Keterangan Mutasi *</label>
+                  <input
+                    type="text"
+                    required
+                    value={adjustDesc}
+                    onChange={(e) => setAdjustDesc(e.target.value)}
+                    placeholder="cth: Bonus saldo mitra baru / Kompensasi sengketa"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 bg-white"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingAdjust}
+                  className="w-full py-2.5 bg-slate-900 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {submittingAdjust && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>Terapkan Penyesuaian Saldo</span>
+                </button>
+              </form>
+
+              <div className="bg-white border border-slate-300">
+                <div className="px-4 py-3 border-b border-slate-300 bg-slate-50">
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                    Dompet User Teratas ({userWallets.length})
+                  </h3>
+                </div>
+                <div className="divide-y divide-slate-200 max-h-60 overflow-y-auto">
+                  {userWallets.length === 0 ? (
+                    <div className="p-5 text-center text-xs text-slate-500">Belum ada saldo tercatat.</div>
+                  ) : (
+                    userWallets.slice(0, 20).map((w) => (
+                      <div key={w.user_id} className="p-3 text-xs flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-900 block truncate">
+                            {w.profile?.full_name || w.user_id}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-500">
+                            {w.profile?.role || 'user'} • Top-up: {formatRupiah(w.total_topup_idr)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setAdjustUserId(w.user_id)}
+                          className="font-mono font-extrabold text-emerald-700 hover:underline shrink-0 cursor-pointer"
+                          title="Pilih untuk penyesuaian saldo"
+                        >
+                          {formatRupiah(w.balance_idr)}
+                        </button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

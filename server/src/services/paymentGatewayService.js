@@ -126,6 +126,12 @@ export function generatePaymentOrderCode() {
   return `HC-FEE-${dateCompact}-${rand}`;
 }
 
+export function generateWalletTopupCode() {
+  const dateCompact = getJakartaDateString().replace(/-/g, '');
+  const rand = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `HC-TOP-${dateCompact}-${rand}`;
+}
+
 /**
  * Adapter checkout Payment Gateway (Midtrans Snap, Xendit Invoice, atau Pra-Gateway Manual/Sandbox).
  */
@@ -357,11 +363,42 @@ export async function settleBookingFeeTransaction(
 }
 
 /**
- * Mengembalikan status biaya platform ke refunded jika booking ditolak/dibatalkan oleh penyedia.
+ * Mengembalikan status biaya platform ke refunded dan otomatis mengkreditkannya ke Saldo HolistiCare pasien.
  */
 export async function refundBookingFeeTransaction(db, { bookingId, reason = 'Booking dibatalkan oleh penyedia layanan.' }) {
   const nowIso = new Date().toISOString();
   try {
+    const { data: bookingInfo } = await db
+      .from('bookings')
+      .select('id, patient_user_id, platform_fee_amount, platform_fee_status')
+      .eq('id', bookingId)
+      .maybeSingle();
+
+    const { data: rpcRes, error: rpcErr } = await db.rpc('refund_booking_to_wallet', {
+      p_booking_id: bookingId,
+      p_reason: reason
+    });
+
+    if (!rpcErr && rpcRes) {
+      if (rpcRes.refunded === true && bookingInfo?.patient_user_id) {
+        const refundedAmt = Number(rpcRes.amount_idr || bookingInfo.platform_fee_amount || 0);
+        await createNotification(db, {
+          userId: bookingInfo.patient_user_id,
+          type: 'booking_fee_refunded',
+          title: 'Refund Otomatis Masuk ke Saldo HolistiCare',
+          message: `Biaya reservasi Rp ${refundedAmt.toLocaleString('id-ID')} otomatis dikembalikan ke Saldo HolistiCare Anda (Saldo kini: Rp ${Number(rpcRes.balance_after || 0).toLocaleString('id-ID')}) dan siap dipakai kembali.`,
+          targetTab: 'patient',
+          bookingId
+        });
+      }
+      return rpcRes;
+    }
+
+    if (rpcErr && !rpcErr.message?.includes('refund_booking_to_wallet')) {
+      console.warn('refund_booking_to_wallet warning:', rpcErr.message);
+    }
+
+    // Fallback apabila fungsi RPC wallet belum dijalankan di Supabase
     await db
       .from('bookings')
       .update({
@@ -403,4 +440,5 @@ export async function refundBookingFeeTransaction(db, { bookingId, reason = 'Boo
   } catch (err) {
     console.warn('refundBookingFeeTransaction warning:', err.message);
   }
+  return null;
 }

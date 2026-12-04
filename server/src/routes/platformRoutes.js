@@ -18,6 +18,10 @@ import {
   processCredentialAssistRequest,
   resolveReport
 } from '../controllers/platformController.js';
+import {
+  adminProcessWalletTopup,
+  adminAdjustWallet
+} from '../controllers/walletController.js';
 
 const router = Router();
 
@@ -37,6 +41,8 @@ router.post('/admin/credit-vouchers', requireAuth, requireRole('admin'), generat
 router.delete('/admin/credit-vouchers/:id', requireAuth, requireRole('admin'), deleteCreditVoucher);
 router.put('/admin/booking-fee', requireAuth, requireRole('admin'), updateBookingFeeConfig);
 router.patch('/admin/payment-transactions/:id', requireAuth, requireRole('admin'), processPaymentTransaction);
+router.patch('/admin/wallet-topups/:id', requireAuth, requireRole('admin'), adminProcessWalletTopup);
+router.post('/admin/wallet-adjust', requireAuth, requireRole('admin'), adminAdjustWallet);
 router.patch('/admin/credential-assist/:id', requireAuth, requireRole('admin'), processCredentialAssistRequest);
 router.patch('/admin/reports/:id', requireAuth, requireRole('admin'), resolveReport);
 

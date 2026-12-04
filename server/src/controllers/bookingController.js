@@ -48,7 +48,8 @@ export async function createBooking(req, res) {
       consent_accepted,
       chief_complaint,
       scheduled_date,
-      scheduled_time
+      scheduled_time,
+      pay_with_wallet = false
     } = req.body || {};
 
     if (!provider_id || !chief_complaint) {
@@ -201,6 +202,31 @@ export async function createBooking(req, res) {
       config: feeConfig
     });
     const requiresUpfrontPayment = !feeCalc.waived && feeCalc.fee_amount > 0;
+    const useWalletNow = requiresUpfrontPayment && Boolean(pay_with_wallet);
+
+    if (useWalletNow) {
+      const { data: walletRow, error: wErr } = await req.db
+        .from('user_wallets')
+        .select('balance_idr')
+        .eq('user_id', req.user.id)
+        .maybeSingle();
+
+      if (wErr && wErr.message?.includes('user_wallets')) {
+        return res.status(400).json({
+          success: false,
+          message: 'Fitur Saldo HolistiCare belum dimigrasi di Supabase. Jalankan server/schema.sql terbaru.'
+        });
+      }
+
+      const currentBal = Number(walletRow?.balance_idr || 0);
+      if (currentBal < feeCalc.fee_amount) {
+        return res.status(400).json({
+          success: false,
+          code: 'INSUFFICIENT_WALLET_BALANCE',
+          message: `Saldo HolistiCare Anda (Rp ${currentBal.toLocaleString('id-ID')}) tidak mencukupi untuk biaya reservasi Rp ${feeCalc.fee_amount.toLocaleString('id-ID')}.`
+        });
+      }
+    }
 
     const { data, error } = await req.db
       .from('bookings')
@@ -284,6 +310,61 @@ export async function createBooking(req, res) {
         throw txErr;
       }
       paymentTransaction = txData;
+
+      if (useWalletNow) {
+        const { data: rpcRes, error: rpcErr } = await req.db.rpc('pay_booking_with_wallet', {
+          p_booking_id: data.id
+        });
+        if (rpcErr) {
+          return res.status(400).json({
+            success: false,
+            booking: data,
+            payment_transaction: txData,
+            message: rpcErr.message?.includes('INSUFFICIENT_WALLET_BALANCE')
+              ? 'Saldo HolistiCare tidak mencukupi. Booking tersimpan dan menunggu pembayaran di Portal Pasien.'
+              : rpcErr.message
+          });
+        }
+
+        const { data: paidBooking } = await req.db
+          .from('bookings')
+          .select('*, providers(id, name, provider_kind, city, district, address, phone), services(id, title, price, service_mode)')
+          .eq('id', data.id)
+          .single();
+
+        const { data: paidTx } = await req.db
+          .from('platform_payment_transactions')
+          .select('*')
+          .eq('id', txData.id)
+          .maybeSingle();
+
+        await createNotification(req.db, {
+          userId: provider.owner_id,
+          type: 'booking_new',
+          title: resolvedType === 'homecare_visit' ? 'Permintaan Homecare Baru' : 'Booking Antrean Baru',
+          message: `${data.patient_name} mengajukan ${resolvedType === 'homecare_visit' ? 'kunjungan ke rumah' : 'jadwal klinik'} pada ${data.scheduled_date} pukul ${data.scheduled_time} WIB.`,
+          targetTab: 'provider',
+          bookingId: data.id
+        });
+
+        await createNotification(req.db, {
+          userId: req.user.id,
+          type: 'booking_fee_paid',
+          title: 'Booking Lunas via Saldo HolistiCare',
+          message: `Biaya reservasi Rp ${Number(feeCalc.fee_amount).toLocaleString('id-ID')} dibayar dengan Saldo HolistiCare. Sisa saldo: Rp ${Number(rpcRes?.balance_after || 0).toLocaleString('id-ID')}.`,
+          targetTab: 'patient',
+          bookingId: data.id
+        });
+
+        return res.json({
+          success: true,
+          paid_with_wallet: true,
+          wallet_balance_after: rpcRes?.balance_after ?? null,
+          booking: paidBooking || { ...data, status: 'pending', platform_fee_status: 'paid' },
+          payment_transaction: paidTx || { ...txData, status: 'paid', payment_channel: 'wallet' },
+          booking_fee_config: feeConfig
+        });
+      }
     } else {
       await createNotification(req.db, {
         userId: provider.owner_id,
@@ -431,11 +512,18 @@ export async function getBookingPayment(req, res) {
       tx = createdTx;
     }
 
+    const { data: walletRow } = await req.db
+      .from('user_wallets')
+      .select('balance_idr')
+      .eq('user_id', req.user.id)
+      .maybeSingle();
+
     return res.json({
       success: true,
       booking,
       payment_transaction: tx || null,
-      booking_fee_config: feeConfig
+      booking_fee_config: feeConfig,
+      wallet_balance_idr: Number(walletRow?.balance_idr || 0)
     });
   } catch (err) {
     console.error('getBookingPayment error:', err);
@@ -446,17 +534,86 @@ export async function getBookingPayment(req, res) {
 export async function confirmBookingPayment(req, res) {
   try {
     const { id } = req.params;
-    const { payment_channel = 'qris' } = req.body || {};
+    const { payment_channel = 'qris', payment_method } = req.body || {};
+    const useWallet = payment_channel === 'wallet' || payment_method === 'wallet';
 
     const { data: booking } = await req.db
       .from('bookings')
-      .select('id, status, patient_user_id')
+      .select('id, status, patient_user_id, patient_name, scheduled_date, scheduled_time, booking_type, platform_fee_amount, provider_id, providers(id, name, owner_id)')
       .eq('id', id)
       .eq('patient_user_id', req.user.id)
       .maybeSingle();
 
     if (!booking) {
       return res.status(404).json({ success: false, message: 'Booking tidak ditemukan.' });
+    }
+
+    if (useWallet) {
+      const { data: rpcRes, error: rpcErr } = await req.db.rpc('pay_booking_with_wallet', {
+        p_booking_id: booking.id
+      });
+
+      if (rpcErr) {
+        if (rpcErr.message?.includes('INSUFFICIENT_WALLET_BALANCE')) {
+          return res.status(400).json({
+            success: false,
+            code: 'INSUFFICIENT_WALLET_BALANCE',
+            message: 'Saldo HolistiCare tidak mencukupi untuk membayar biaya reservasi ini. Silakan top-up Saldo atau gunakan QRIS/Gateway.'
+          });
+        }
+        if (rpcErr.message?.includes('pay_booking_with_wallet')) {
+          return res.status(400).json({
+            success: false,
+            message: 'Fitur pembayaran via Saldo HolistiCare belum aktif di Supabase. Jalankan server/schema.sql terbaru.'
+          });
+        }
+        throw rpcErr;
+      }
+
+      const { data: updatedBooking } = await req.db
+        .from('bookings')
+        .select('*, providers(id, name, owner_id, provider_kind, city, district, address, phone), services(id, title, price, service_mode)')
+        .eq('id', booking.id)
+        .single();
+
+      const { data: updatedTx } = await req.db
+        .from('platform_payment_transactions')
+        .select('*')
+        .eq('booking_id', booking.id)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!rpcRes?.already_paid) {
+        if (booking.providers?.owner_id) {
+          await createNotification(req.db, {
+            userId: booking.providers.owner_id,
+            type: 'booking_new',
+            title: booking.booking_type === 'homecare_visit' ? 'Permintaan Homecare Baru' : 'Booking Antrean Baru',
+            message: `${booking.patient_name} mengajukan ${booking.booking_type === 'homecare_visit' ? 'kunjungan ke rumah' : 'jadwal klinik'} pada ${booking.scheduled_date} pukul ${booking.scheduled_time} WIB.`,
+            targetTab: 'provider',
+            bookingId: booking.id
+          });
+        }
+
+        await createNotification(req.db, {
+          userId: req.user.id,
+          type: 'booking_fee_paid',
+          title: 'Biaya Reservasi Lunas via Saldo',
+          message: `Biaya reservasi Rp ${Number(rpcRes?.amount_idr || booking.platform_fee_amount || 0).toLocaleString('id-ID')} dibayar dengan Saldo HolistiCare. Sisa saldo: Rp ${Number(rpcRes?.balance_after || 0).toLocaleString('id-ID')}.`,
+          targetTab: 'patient',
+          bookingId: booking.id
+        });
+      }
+
+      return res.json({
+        success: true,
+        paid_with_wallet: true,
+        wallet_balance_after: rpcRes?.balance_after ?? null,
+        alreadyPaid: Boolean(rpcRes?.already_paid),
+        booking: updatedBooking,
+        transaction: updatedTx
+      });
     }
 
     const { data: tx } = await req.db

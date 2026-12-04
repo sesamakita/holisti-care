@@ -10,6 +10,7 @@ const PROVIDER_BASE = '/api/provider';
 const BOOKINGS_BASE = '/api/bookings';
 const NOTIF_BASE = '/api/notifications';
 const PLATFORM_BASE = '/api/platform';
+const WALLET_BASE = '/api/wallet';
 
 const AUTH_STORAGE_KEY = 'holisticare_auth_session';
 
@@ -435,6 +436,43 @@ export async function apiAdminResolveReport(id, payload) {
 export async function apiAdminProcessCredentialRequest(id, payload) {
   return requestJson(`${PLATFORM_BASE}/admin/credential-assist/${id}`, {
     method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+/**
+ * ========================================================
+ * API SALDO HOLISTICARE (CLOSED-LOOP WALLET)
+ * ========================================================
+ */
+
+export async function apiGetMyWallet() {
+  return requestJson(`${WALLET_BASE}/me`);
+}
+
+export async function apiCreateWalletTopup(payload) {
+  return requestJson(`${WALLET_BASE}/topup`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiCancelWalletTopup(id) {
+  return requestJson(`${WALLET_BASE}/topup/${id}/cancel`, {
+    method: 'PATCH'
+  });
+}
+
+export async function apiAdminProcessWalletTopup(id, payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/wallet-topups/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminAdjustWallet(payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/wallet-adjust`, {
+    method: 'POST',
     body: JSON.stringify(payload)
   });
 }

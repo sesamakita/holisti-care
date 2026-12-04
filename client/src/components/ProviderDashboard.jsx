@@ -42,9 +42,11 @@ import {
   Coins,
   Flag,
   Ticket,
-  FileCheck2
+  FileCheck2,
+  Wallet
 } from 'lucide-react';
 import ProviderVisual from './ProviderVisual';
+import WalletSection from './WalletSection';
 import {
   apiGetMyProvider,
   apiUpdateMyProvider,
@@ -68,7 +70,8 @@ import {
   apiGetMyCredentialRequests,
   apiCreateCredentialRequest,
   apiCancelCredentialRequest,
-  apiCreateReport
+  apiCreateReport,
+  apiGetMyWallet
 } from '../services/api';
 import {
   PROVIDER_KINDS,
@@ -212,6 +215,7 @@ export default function ProviderDashboard({
   const [reviewReplies, setReviewReplies] = useState({});
   const [replyingReviewId, setReplyingReviewId] = useState(null);
   const [creditInfo, setCreditInfo] = useState(null);
+  const [walletBalance, setWalletBalance] = useState(null);
   const [selectedCreditPkg, setSelectedCreditPkg] = useState('starter');
   const [customCreditsQty, setCustomCreditsQty] = useState('50');
   const [creditPayMethod, setCreditPayMethod] = useState('transfer');
@@ -279,13 +283,14 @@ export default function ProviderDashboard({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [provRes, bookList, invList, patList, credRes, assistRes] = await Promise.all([
+      const [provRes, bookList, invList, patList, credRes, assistRes, walletRes] = await Promise.all([
         apiGetMyProvider(),
         apiGetProviderBookings({ status: statusFilter }),
         apiGetProviderInvoices(),
         apiGetPatients().catch(() => []),
         apiGetMyCredits().catch(() => null),
-        apiGetMyCredentialRequests().catch(() => ({ requests: [] }))
+        apiGetMyCredentialRequests().catch(() => ({ requests: [] })),
+        apiGetMyWallet().catch(() => null)
       ]);
       setProvider(provRes.provider);
       setServices(provRes.services || []);
@@ -294,6 +299,7 @@ export default function ProviderDashboard({
       setInvoices(invList);
       setPatients(patList || []);
       if (credRes) setCreditInfo(credRes);
+      if (walletRes?.wallet) setWalletBalance(Number(walletRes.wallet.balance_idr || 0));
       setCredentialRequests(assistRes?.requests || []);
       if (provRes.provider) {
         setAssistName((prev) => prev || provRes.provider.name || '');
@@ -1057,14 +1063,23 @@ export default function ProviderDashboard({
     e.preventDefault();
     setSubmittingCreditOrder(true);
     try {
-      await apiCreateCreditOrder({
+      const res = await apiCreateCreditOrder({
         package_id: selectedCreditPkg,
         custom_credits: selectedCreditPkg === 'custom' ? Number(customCreditsQty) : undefined,
         payment_method: creditPayMethod,
-        payment_proof_note: creditProofNote
+        payment_proof_note: creditPayMethod === 'wallet' ? undefined : creditProofNote
       });
       setCreditProofNote('');
-      showToast('Permintaan top-up kredit AI dikirim. Menunggu persetujuan Admin Platform.');
+      if (res?.paid_with_wallet) {
+        if (res?.result?.wallet_balance_after !== undefined) {
+          setWalletBalance(Number(res.result.wallet_balance_after));
+        }
+        showToast(
+          `+${res?.result?.credits_amount || ''} Kredit AI langsung ditambahkan via Saldo HolistiCare!`
+        );
+      } else {
+        showToast('Permintaan top-up kredit AI dikirim. Menunggu persetujuan Admin Platform.');
+      }
       loadAll();
     } catch (err) {
       uiAlert(err.message);
@@ -1394,6 +1409,7 @@ export default function ProviderDashboard({
           { id: 'invoices', label: 'Billing & Invoice', icon: Receipt },
           { id: 'services', label: 'Layanan & Tarif', icon: ClipboardList },
           { id: 'credits', label: `Kredit AI (${creditBalance})`, icon: Coins },
+          { id: 'wallet', label: `Saldo (${walletBalance !== null ? formatRupiah(walletBalance) : '...'})`, icon: Wallet },
           { id: 'reviews', label: `Ulasan (${reviewedBookings.length})`, icon: Star },
           { id: 'profile', label: 'Profil & STR/SIP', icon: Settings2 }
         ].map((t) => {
@@ -2550,22 +2566,54 @@ export default function ProviderDashboard({
                     onChange={(e) => setCreditPayMethod(e.target.value)}
                     className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
                   >
-                    <option value="transfer">Transfer Bank</option>
-                    <option value="qris">QRIS</option>
+                    <option value="wallet">
+                      Saldo HolistiCare (Instan • {walletBalance !== null ? formatRupiah(walletBalance) : '...'})
+                    </option>
+                    <option value="transfer">Transfer Bank (Manual ACC)</option>
+                    <option value="qris">QRIS (Manual ACC)</option>
                     <option value="cash">Tunai / Invoice Mitra</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block swiss-label mb-1">Nomor Referensi / Catatan Transfer *</label>
-                  <input
-                    type="text"
-                    required
-                    value={creditProofNote}
-                    onChange={(e) => setCreditProofNote(e.target.value)}
-                    placeholder="cth: BCA a.n Klinik Hijamah 14:20"
-                    className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
-                  />
-                </div>
+                {creditPayMethod !== 'wallet' ? (
+                  <div>
+                    <label className="block swiss-label mb-1">Nomor Referensi / Catatan Transfer *</label>
+                    <input
+                      type="text"
+                      required
+                      value={creditProofNote}
+                      onChange={(e) => setCreditProofNote(e.target.value)}
+                      placeholder="cth: BCA a.n Klinik Hijamah 14:20"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
+                    />
+                  </div>
+                ) : (() => {
+                  const selectedPkgObj = (creditPricing.packages || []).find((p) => p.id === selectedCreditPkg);
+                  const neededPrice = selectedCreditPkg === 'custom'
+                    ? (parseInt(customCreditsQty, 10) || 0) * (creditPricing.custom_unit_price || 5000)
+                    : Number(selectedPkgObj?.price || 0);
+                  const currentWallet = Number(walletBalance || 0);
+                  const sufficient = currentWallet >= neededPrice && neededPrice > 0;
+                  return (
+                    <div className={`p-2.5 border text-xs flex flex-col justify-center ${
+                      sufficient ? 'bg-emerald-50 border-emerald-300 text-emerald-900' : 'bg-amber-50 border-amber-300 text-amber-950'
+                    }`}>
+                      <span className="font-bold">
+                        {sufficient
+                          ? `Saldo mencukupi (${formatRupiah(currentWallet)}) — Kredit langsung aktif!`
+                          : `Saldo belum cukup (${formatRupiah(currentWallet)} < ${formatRupiah(neededPrice)}).`}
+                      </span>
+                      {!sufficient && (
+                        <button
+                          type="button"
+                          onClick={() => setSubTab('wallet')}
+                          className="text-left text-[11px] font-bold uppercase text-emerald-800 hover:underline mt-0.5 cursor-pointer"
+                        >
+                          Isi Saldo HolistiCare di tab Saldo →
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <button
@@ -2574,7 +2622,11 @@ export default function ProviderDashboard({
                 className="w-full py-3 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
               >
                 {submittingCreditOrder && <Loader2 className="w-4 h-4 animate-spin" />}
-                <span>Ajukan Top-Up Kredit AI</span>
+                <span>
+                  {creditPayMethod === 'wallet'
+                    ? 'Beli Instan Pakai Saldo HolistiCare'
+                    : 'Ajukan Top-Up Kredit AI'}
+                </span>
               </button>
             </form>
 
@@ -2648,6 +2700,14 @@ export default function ProviderDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB 4B: SALDO HOLISTICARE (CLOSED-LOOP WALLET) */}
+      {subTab === 'wallet' && (
+        <WalletSection
+          roleHint="provider"
+          onWalletUpdated={(w) => setWalletBalance(Number(w?.balance_idr || 0))}
+        />
       )}
 
       {/* TAB 5: REVIEWS */}

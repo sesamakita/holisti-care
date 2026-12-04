@@ -12,13 +12,15 @@ import {
   ArrowUpRight,
   AlertTriangle,
   QrCode,
-  CreditCard
+  CreditCard,
+  Wallet
 } from 'lucide-react';
 import {
   apiListProviders,
   apiCreateBooking,
   apiGetBookingFeeConfig,
-  apiConfirmBookingPayment
+  apiConfirmBookingPayment,
+  apiGetMyWallet
 } from '../services/api';
 import {
   PROVIDER_KIND_MAP,
@@ -73,6 +75,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
   const [paymentTx, setPaymentTx] = useState(null);
   const [confirmingPayment, setConfirmingPayment] = useState(false);
   const [bookingFeeConfig, setBookingFeeConfig] = useState(null);
+  const [walletBalance, setWalletBalance] = useState(null);
 
   useEffect(() => {
     apiGetBookingFeeConfig()
@@ -261,6 +264,13 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
     setBookingError(null);
     setBookingSuccess(null);
     setPaymentTx(null);
+    if (auth?.user) {
+      apiGetMyWallet()
+        .then((res) => setWalletBalance(Number(res?.wallet?.balance_idr || 0)))
+        .catch(() => {});
+    } else {
+      setWalletBalance(null);
+    }
   };
 
   const handleSwitchBookingMode = (nextMode) => {
@@ -309,12 +319,15 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
     }
   };
 
-  const handleConfirmCheckoutPayment = async () => {
+  const handleConfirmCheckoutPayment = async (channel = 'qris') => {
     if (!bookingSuccess) return;
     setConfirmingPayment(true);
     setBookingError(null);
     try {
-      const res = await apiConfirmBookingPayment(bookingSuccess.id, 'qris');
+      const res = await apiConfirmBookingPayment(bookingSuccess.id, channel);
+      if (res?.wallet_balance_after !== undefined && res?.wallet_balance_after !== null) {
+        setWalletBalance(Number(res.wallet_balance_after));
+      }
       if (res?.booking) setBookingSuccess(res.booking);
       if (res?.transaction) setPaymentTx(res.transaction);
       if (onBookingCreated && res?.booking) onBookingCreated(res.booking);
@@ -735,6 +748,39 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                   </div>
 
                   <div className="space-y-2">
+                    {auth?.user && (() => {
+                      const feeNeeded = Number(paymentTx?.amount_idr || bookingSuccess.platform_fee_amount || 0);
+                      const bal = Number(walletBalance || 0);
+                      const canUseWallet = feeNeeded > 0 && bal >= feeNeeded;
+                      return (
+                        <div className="p-3 bg-slate-50 border border-slate-300 space-y-2">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-slate-800 flex items-center gap-1.5">
+                              <Wallet className="w-3.5 h-3.5 text-emerald-700" />
+                              <span>Saldo HolistiCare</span>
+                            </span>
+                            <span className="font-mono font-extrabold text-emerald-800">
+                              {walletBalance === null ? '...' : formatRupiah(bal)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={confirmingPayment || !canUseWallet}
+                            onClick={() => handleConfirmCheckoutPayment('wallet')}
+                            className="w-full py-2.5 px-4 bg-slate-900 hover:bg-emerald-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer min-h-[42px]"
+                          >
+                            {confirmingPayment && <Loader2 className="w-4 h-4 animate-spin" />}
+                            <Wallet className="w-4 h-4" />
+                            <span>
+                              {canUseWallet
+                                ? 'Bayar 1-Klik Pakai Saldo HolistiCare'
+                                : 'Saldo Belum Cukup (Top-Up di Portal Pasien)'}
+                            </span>
+                          </button>
+                        </div>
+                      );
+                    })()}
+
                     {paymentTx?.gateway_payment_url ? (
                       <a
                         href={paymentTx.gateway_payment_url}
@@ -749,7 +795,7 @@ export default function PublicDirectory({ auth, onOpenAuth, onBookingCreated }) 
                       <button
                         type="button"
                         disabled={confirmingPayment}
-                        onClick={handleConfirmCheckoutPayment}
+                        onClick={() => handleConfirmCheckoutPayment('qris')}
                         className="w-full py-3 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer min-h-[44px]"
                       >
                         {confirmingPayment && <Loader2 className="w-4 h-4 animate-spin" />}
