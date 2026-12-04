@@ -324,6 +324,23 @@ export async function apiRedeemCreditVoucher(code) {
   });
 }
 
+export async function apiGetMyCredentialRequests() {
+  return requestJson(`${PROVIDER_BASE}/credential-assist`);
+}
+
+export async function apiCreateCredentialRequest(payload) {
+  return requestJson(`${PROVIDER_BASE}/credential-assist`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiCancelCredentialRequest(id) {
+  return requestJson(`${PROVIDER_BASE}/credential-assist/${id}/cancel`, {
+    method: 'PATCH'
+  });
+}
+
 /**
  * ========================================================
  * API PLATFORM, PENGADUAN & ADMIN PEMILIK PLATFORM
@@ -410,6 +427,13 @@ export async function apiAdminProcessPaymentTransaction(id, payload) {
 
 export async function apiAdminResolveReport(id, payload) {
   return requestJson(`${PLATFORM_BASE}/admin/reports/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload)
+  });
+}
+
+export async function apiAdminProcessCredentialRequest(id, payload) {
+  return requestJson(`${PLATFORM_BASE}/admin/credential-assist/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(payload)
   });

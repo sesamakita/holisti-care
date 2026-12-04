@@ -15,6 +15,7 @@ import {
   updateBookingFeeConfig,
   processPaymentTransaction,
   handlePaymentWebhook,
+  processCredentialAssistRequest,
   resolveReport
 } from '../controllers/platformController.js';
 
@@ -36,6 +37,7 @@ router.post('/admin/credit-vouchers', requireAuth, requireRole('admin'), generat
 router.delete('/admin/credit-vouchers/:id', requireAuth, requireRole('admin'), deleteCreditVoucher);
 router.put('/admin/booking-fee', requireAuth, requireRole('admin'), updateBookingFeeConfig);
 router.patch('/admin/payment-transactions/:id', requireAuth, requireRole('admin'), processPaymentTransaction);
+router.patch('/admin/credential-assist/:id', requireAuth, requireRole('admin'), processCredentialAssistRequest);
 router.patch('/admin/reports/:id', requireAuth, requireRole('admin'), resolveReport);
 
 export default router;

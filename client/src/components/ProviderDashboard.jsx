@@ -41,7 +41,8 @@ import {
   BarChart3,
   Coins,
   Flag,
-  Ticket
+  Ticket,
+  FileCheck2
 } from 'lucide-react';
 import ProviderVisual from './ProviderVisual';
 import {
@@ -64,11 +65,16 @@ import {
   apiGetMyCredits,
   apiCreateCreditOrder,
   apiRedeemCreditVoucher,
+  apiGetMyCredentialRequests,
+  apiCreateCredentialRequest,
+  apiCancelCredentialRequest,
   apiCreateReport
 } from '../services/api';
 import {
   PROVIDER_KINDS,
   BOOKING_STATUS_META,
+  CREDENTIAL_ASSIST_TYPES,
+  CREDENTIAL_ASSIST_STATUS_META,
   formatRupiah,
   isHomecareKind
 } from '../utils/holisticareHelpers';
@@ -211,6 +217,17 @@ export default function ProviderDashboard({
   const [submittingCreditOrder, setSubmittingCreditOrder] = useState(false);
   const [voucherCode, setVoucherCode] = useState('');
   const [redeemingVoucher, setRedeemingVoucher] = useState(false);
+  const [credentialRequests, setCredentialRequests] = useState([]);
+  const [assistFormOpen, setAssistFormOpen] = useState(false);
+  const [assistType, setAssistType] = useState('sipt_stpt');
+  const [assistName, setAssistName] = useState('');
+  const [assistPhone, setAssistPhone] = useState('');
+  const [assistProfession, setAssistProfession] = useState('');
+  const [assistCity, setAssistCity] = useState('');
+  const [assistHasCert, setAssistHasCert] = useState(false);
+  const [assistHasKtp, setAssistHasKtp] = useState(false);
+  const [assistNotes, setAssistNotes] = useState('');
+  const [submittingAssist, setSubmittingAssist] = useState(false);
   const [reportModal, setReportModal] = useState(null);
   const [reportCategory, setReportCategory] = useState('Pasien Bermasalah / No-Show Berulang');
   const [reportDesc, setReportDesc] = useState('');
@@ -260,12 +277,13 @@ export default function ProviderDashboard({
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [provRes, bookList, invList, patList, credRes] = await Promise.all([
+      const [provRes, bookList, invList, patList, credRes, assistRes] = await Promise.all([
         apiGetMyProvider(),
         apiGetProviderBookings({ status: statusFilter }),
         apiGetProviderInvoices(),
         apiGetPatients().catch(() => []),
-        apiGetMyCredits().catch(() => null)
+        apiGetMyCredits().catch(() => null),
+        apiGetMyCredentialRequests().catch(() => ({ requests: [] }))
       ]);
       setProvider(provRes.provider);
       setServices(provRes.services || []);
@@ -274,6 +292,13 @@ export default function ProviderDashboard({
       setInvoices(invList);
       setPatients(patList || []);
       if (credRes) setCreditInfo(credRes);
+      setCredentialRequests(assistRes?.requests || []);
+      if (provRes.provider) {
+        setAssistName((prev) => prev || provRes.provider.name || '');
+        setAssistPhone((prev) => prev || provRes.provider.phone || '');
+        setAssistProfession((prev) => prev || provRes.provider.specialty || '');
+        setAssistCity((prev) => prev || [provRes.provider.district, provRes.provider.city].filter(Boolean).join(', '));
+      }
       if (provRes.services?.[0] && !walkinServiceId) {
         setWalkinServiceId(provRes.services[0].id);
       }
@@ -1045,6 +1070,44 @@ export default function ProviderDashboard({
     }
   };
 
+  const handleCreateCredentialAssist = async (e) => {
+    e.preventDefault();
+    setSubmittingAssist(true);
+    try {
+      await apiCreateCredentialRequest({
+        request_type: assistType,
+        applicant_name: assistName,
+        whatsapp_phone: assistPhone,
+        profession_label: assistProfession,
+        practice_city: assistCity,
+        has_education_certificate: assistHasCert,
+        has_ktp_and_domicile: assistHasKtp,
+        applicant_notes: assistNotes
+      });
+      setAssistNotes('');
+      setAssistHasCert(false);
+      setAssistHasKtp(false);
+      setAssistFormOpen(false);
+      showToast('Pengajuan pendampingan perizinan resmi dikirim ke tim Admin Platform.');
+      loadAll();
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setSubmittingAssist(false);
+    }
+  };
+
+  const handleCancelCredentialAssist = async (reqItem) => {
+    if (!window.confirm('Batalkan pengajuan pendampingan perizinan ini?')) return;
+    try {
+      await apiCancelCredentialRequest(reqItem.id);
+      showToast('Pengajuan pendampingan dibatalkan.');
+      loadAll();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   const credentialWarnings = [
     { label: 'STR', date: provider?.schedule_info?.str_expiry || provider?.str_expiry },
     { label: 'SIP', date: provider?.schedule_info?.sip_expiry || provider?.sip_expiry }
@@ -1215,8 +1278,28 @@ export default function ProviderDashboard({
         </div>
       </div>
 
-      {(provider?.is_suspended || provider?.verification_status === 'rejected' || provider?.is_active === false || credentialWarnings.length > 0) && (
+      {(provider?.is_suspended || provider?.verification_status !== 'verified' || provider?.is_active === false || credentialWarnings.length > 0) && (
         <div className="space-y-2">
+          {provider?.verification_status !== 'verified' && !provider?.is_suspended && (
+            <div className="p-3 bg-indigo-50 border border-indigo-300 text-xs text-indigo-950 flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-2 font-semibold">
+                <FileCheck2 className="w-4 h-4 text-indigo-700 shrink-0" />
+                <span>
+                  Akun Anda belum terverifikasi STR/SIP/SIPT. Belum punya izin atau butuh bantuan pemberkasan resmi ke SatuSehat / OSS / Dinkes?
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSubTab('profile');
+                  setAssistFormOpen(true);
+                }}
+                className="px-3 py-1.5 bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer shrink-0"
+              >
+                Ajukan Pendampingan STR/SIP/SIPT
+              </button>
+            </div>
+          )}
           {provider?.is_suspended && (
             <div className="p-3 bg-rose-700 text-white text-xs flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-2 font-bold">
@@ -2632,7 +2715,8 @@ export default function ProviderDashboard({
 
       {/* TAB 6: PROFILE */}
       {subTab === 'profile' && profileForm && (
-        <form onSubmit={handleSaveProfile} className="bg-white border border-slate-300 p-5 sm:p-6 space-y-4 max-w-3xl">
+        <div className="space-y-5 max-w-3xl">
+          <form onSubmit={handleSaveProfile} className="bg-white border border-slate-300 p-5 sm:p-6 space-y-4">
           <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900 pb-2 border-b border-slate-200">
             Profil Praktek & Verifikasi STR / SIP
           </h2>
@@ -3072,6 +3156,208 @@ export default function ProviderDashboard({
             <span>Simpan Profil Praktek</span>
           </button>
         </form>
+
+          {/* Layanan Pendampingan Pengurusan Resmi STR / SIP / SIPT (STPT) / NIB Klinik */}
+          <div className="bg-white border border-slate-300 p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <FileCheck2 className="w-4 h-4 text-indigo-700" />
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                    Ajukan Pendampingan Pengurusan STR / SIP / SIPT (STPT) Resmi
+                  </h3>
+                </div>
+                <p className="text-[11px] text-slate-600 leading-relaxed">
+                  Layanan konsultasi &amp; pendampingan administrasi resmi ke SatuSehat SDMK, OSS RBA, PTSP &amp; Dinkes berdasarkan ijazah/sertifikat asli pemohon. Biaya jasa diinformasikan setelah review kelayakan berkas.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAssistFormOpen((v) => !v)}
+                className="px-3.5 py-2 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold uppercase tracking-wider cursor-pointer shrink-0"
+              >
+                {assistFormOpen ? 'Tutup Form' : '+ Ajukan Pengurusan Izin'}
+              </button>
+            </div>
+
+            {assistFormOpen && (
+              <form onSubmit={handleCreateCredentialAssist} className="p-4 bg-slate-50 border border-slate-300 space-y-3.5">
+                <div>
+                  <label className="block swiss-label mb-1.5">Pilih Jenis Perizinan yang Diajukan *</label>
+                  <div className="grid grid-cols-1 gap-2">
+                    {CREDENTIAL_ASSIST_TYPES.map((t) => {
+                      const active = assistType === t.value;
+                      return (
+                        <button
+                          key={t.value}
+                          type="button"
+                          onClick={() => setAssistType(t.value)}
+                          className={`p-3 border text-left cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-indigo-50 border-indigo-700'
+                              : 'bg-white border-slate-300 hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="text-xs font-extrabold text-slate-900">{t.label}</div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">{t.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block swiss-label mb-1">Nama Lengkap Pemohon (Sesuai Ijazah/KTP) *</label>
+                    <input
+                      type="text"
+                      required
+                      value={assistName}
+                      onChange={(e) => setAssistName(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block swiss-label mb-1">No. WhatsApp Aktif (Untuk Koordinasi Berkas) *</label>
+                    <input
+                      type="tel"
+                      required
+                      value={assistPhone}
+                      onChange={(e) => setAssistPhone(e.target.value)}
+                      placeholder="0812xxxx"
+                      className="w-full px-3 py-2 text-sm font-mono border border-slate-300 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block swiss-label mb-1">Profesi / Bidang Terapi</label>
+                    <input
+                      type="text"
+                      value={assistProfession}
+                      onChange={(e) => setAssistProfession(e.target.value)}
+                      placeholder="cth: Terapis Bekam / Akupunktur / Perawat / Bidan"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block swiss-label mb-1">Kota / Kabupaten Lokasi Praktik *</label>
+                    <input
+                      type="text"
+                      required
+                      value={assistCity}
+                      onChange={(e) => setAssistCity(e.target.value)}
+                      placeholder="cth: Kabupaten Poso / Kota Bandung"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block swiss-label mb-1">Catatan Kondisi Berkas Saat Ini (Opsional)</label>
+                  <textarea
+                    rows={2}
+                    value={assistNotes}
+                    onChange={(e) => setAssistNotes(e.target.value)}
+                    placeholder="cth: Sudah punya sertifikat pelatihan bekam dari asosiasi, belum punya STPT dan akun OSS..."
+                    className="w-full px-3 py-2 text-xs border border-slate-300 bg-white"
+                  />
+                </div>
+
+                <div className="space-y-2 p-3 bg-white border border-slate-200 text-xs text-slate-800">
+                  <span className="swiss-label text-slate-700 block">Cek Kelayakan Syarat Dasar (Wajib)</span>
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={assistHasCert}
+                      onChange={(e) => setAssistHasCert(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 accent-indigo-700 shrink-0"
+                    />
+                    <span>
+                      Saya memiliki <strong>ijazah pendidikan kesehatan atau sertifikat pelatihan/kompetensi resmi yang asli</strong> (bukan pengajuan tanpa dasar keahlian).
+                    </span>
+                  </label>
+                  <label className="flex items-start gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      required
+                      checked={assistHasKtp}
+                      onChange={(e) => setAssistHasKtp(e.target.checked)}
+                      className="w-4 h-4 mt-0.5 accent-indigo-700 shrink-0"
+                    />
+                    <span>
+                      Saya siap melampirkan <strong>KTP, pas foto, dan surat domisili/izin tempat praktik</strong> apabila dinyatakan layak diproses.
+                    </span>
+                  </label>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingAssist}
+                  className="w-full py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {submittingAssist && <Loader2 className="w-4 h-4 animate-spin" />}
+                  <span>Kirim Pengajuan Review Kelayakan</span>
+                </button>
+              </form>
+            )}
+
+            {/* Daftar Riwayat Pengajuan Pendampingan Izin */}
+            <div className="divide-y divide-slate-200 border border-slate-200">
+              {credentialRequests.length === 0 ? (
+                <div className="p-5 text-center text-xs text-slate-500">
+                  Belum ada pengajuan pendampingan perizinan resmi.
+                </div>
+              ) : (
+                credentialRequests.map((item) => {
+                  const typeMeta = CREDENTIAL_ASSIST_TYPES.find((t) => t.value === item.request_type);
+                  const stMeta = CREDENTIAL_ASSIST_STATUS_META[item.status] || CREDENTIAL_ASSIST_STATUS_META.review;
+                  return (
+                    <div key={item.id} className="p-3.5 text-xs space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-extrabold text-slate-900">
+                            {typeMeta?.label || item.request_type}
+                          </span>
+                          <span className={`px-2 py-0.5 text-[10px] font-bold uppercase border ${stMeta.badge}`}>
+                            {stMeta.label}
+                          </span>
+                        </div>
+                        {['review', 'awaiting_payment'].includes(item.status) && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelCredentialAssist(item)}
+                            className="text-[11px] font-bold uppercase text-rose-700 hover:underline cursor-pointer"
+                          >
+                            Batalkan
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-600">
+                        Pemohon: <strong>{item.applicant_name}</strong> • Lokasi: {item.practice_city} • WA:{' '}
+                        <span className="font-mono">{item.whatsapp_phone}</span>
+                      </p>
+                      {Number(item.service_fee_idr) > 0 && (
+                        <p className="text-[11px] font-mono font-bold text-indigo-800">
+                          Estimasi / Tagihan Jasa Pendampingan: {formatRupiah(item.service_fee_idr)}
+                        </p>
+                      )}
+                      {item.issued_number && (
+                        <p className="text-[11px] font-mono font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1 border border-emerald-200 inline-block">
+                          Nomor Izin Terbit: {item.issued_number}
+                        </p>
+                      )}
+                      {item.admin_note && (
+                        <p className="text-[11px] text-slate-700 bg-slate-50 p-2 border border-slate-200">
+                          <strong>Catatan Konsultan/Admin:</strong> {item.admin_note}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Walk-In & Kontrol Ulang Modal (supports registered patient picker!) */}

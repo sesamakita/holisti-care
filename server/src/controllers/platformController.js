@@ -283,7 +283,8 @@ export async function getAdminOverview(req, res) {
       pricing,
       bookingFeeConfig,
       paymentTxRes,
-      vouchersRes
+      vouchersRes,
+      credAssistRes
     ] = await Promise.all([
       req.db
         .from('providers')
@@ -312,6 +313,11 @@ export async function getAdminOverview(req, res) {
         .from('ai_credit_vouchers')
         .select('*, providers:redeemed_by_provider_id(name)')
         .order('created_at', { ascending: false })
+        .limit(100),
+      req.db
+        .from('credential_assist_requests')
+        .select('*, providers(name, provider_kind, verification_status, str_number, sip_number)')
+        .order('created_at', { ascending: false })
         .limit(100)
     ]);
 
@@ -320,6 +326,7 @@ export async function getAdminOverview(req, res) {
     const reports = reportsRes.error ? [] : (reportsRes.data || []);
     const paymentTransactions = paymentTxRes.error ? [] : (paymentTxRes.data || []);
     const creditVouchers = vouchersRes.error ? [] : (vouchersRes.data || []);
+    const credentialRequests = credAssistRes.error ? [] : (credAssistRes.data || []);
 
     const approvedCreditRevenue = creditOrders
       .filter((o) => o.status === 'approved')
@@ -330,6 +337,9 @@ export async function getAdminOverview(req, res) {
       .reduce((sum, t) => sum + (Number(t.amount_idr) || 0), 0);
 
     const pendingPaymentTransactions = paymentTransactions.filter((t) => t.status === 'pending').length;
+    const pendingCredentialRequests = credentialRequests.filter((r) =>
+      ['review', 'awaiting_payment', 'in_progress'].includes(r.status)
+    ).length;
 
     return res.json({
       success: true,
@@ -343,7 +353,8 @@ export async function getAdminOverview(req, res) {
         openReports: reports.filter((r) => ['open', 'investigating'].includes(r.status)).length,
         approvedCreditRevenue,
         paidBookingFeeRevenue,
-        pendingPaymentTransactions
+        pendingPaymentTransactions,
+        pendingCredentialRequests
       },
       providers,
       creditOrders,
@@ -351,7 +362,8 @@ export async function getAdminOverview(req, res) {
       pricing,
       bookingFeeConfig,
       paymentTransactions,
-      creditVouchers
+      creditVouchers,
+      credentialRequests
     });
   } catch (err) {
     console.error('getAdminOverview error:', err);
@@ -833,6 +845,253 @@ export async function handlePaymentWebhook(req, res) {
     return res.json({ success: true, settled: false });
   } catch (err) {
     console.error('handlePaymentWebhook error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+/* ==================== PENDAMPINGAN PERIZINAN RESMI (STR / SIP / SIPT-STPT) ==================== */
+
+const VALID_ASSIST_TYPES = ['str_seumur_hidup', 'sip_nakes', 'sipt_stpt', 'nib_izin_klinik'];
+const VALID_ASSIST_STATUSES = ['review', 'awaiting_payment', 'in_progress', 'completed', 'rejected', 'cancelled'];
+const ASSIST_TYPE_LABELS = {
+  str_seumur_hidup: 'Pendampingan STR Seumur Hidup',
+  sip_nakes: 'Pendampingan SIP / SIPP / SIPB',
+  sipt_stpt: 'Pendampingan SIPT / STPT',
+  nib_izin_klinik: 'Pendampingan NIB & Izin Klinik (OSS)'
+};
+
+export async function getMyCredentialAssistRequests(req, res) {
+  try {
+    const provider = req.provider;
+    if (!provider) {
+      return res.status(404).json({ success: false, message: 'Profil penyedia jasa belum ditemukan.' });
+    }
+
+    const { data, error } = await req.db
+      .from('credential_assist_requests')
+      .select('*')
+      .eq('provider_id', provider.id)
+      .order('created_at', { ascending: false });
+
+    if (error) {
+      return res.json({ success: true, requests: [] });
+    }
+    return res.json({ success: true, requests: data || [] });
+  } catch (err) {
+    console.error('getMyCredentialAssistRequests error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function createCredentialAssistRequest(req, res) {
+  try {
+    const provider = req.provider;
+    if (!provider) {
+      return res.status(404).json({ success: false, message: 'Profil penyedia jasa belum ditemukan.' });
+    }
+
+    const {
+      request_type,
+      applicant_name,
+      whatsapp_phone,
+      profession_label,
+      practice_city,
+      has_education_certificate,
+      has_ktp_and_domicile,
+      applicant_notes
+    } = req.body || {};
+
+    if (!VALID_ASSIST_TYPES.includes(request_type)) {
+      return res.status(400).json({ success: false, message: 'Jenis pengajuan perizinan tidak valid.' });
+    }
+    if (!applicant_name?.trim() || !whatsapp_phone?.trim() || !practice_city?.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: 'Nama pemohon, nomor WhatsApp aktif, dan Kota/Kabupaten praktik wajib diisi.'
+      });
+    }
+    if (!has_education_certificate || !has_ktp_and_domicile) {
+      return res.status(400).json({
+        success: false,
+        message:
+          'Pendampingan perizinan resmi wajib memenuhi syarat kepemilikan ijazah/sertifikat kompetensi asli serta KTP & domisili praktik.'
+      });
+    }
+
+    const { data: existingOpen } = await req.db
+      .from('credential_assist_requests')
+      .select('id')
+      .eq('provider_id', provider.id)
+      .eq('request_type', request_type)
+      .in('status', ['review', 'awaiting_payment', 'in_progress'])
+      .limit(1)
+      .maybeSingle();
+
+    if (existingOpen?.id) {
+      return res.status(400).json({
+        success: false,
+        message: `Anda masih memiliki pengajuan aktif untuk ${ASSIST_TYPE_LABELS[request_type]}.`
+      });
+    }
+
+    const { data, error } = await req.db
+      .from('credential_assist_requests')
+      .insert({
+        provider_id: provider.id,
+        user_id: req.user.id,
+        request_type,
+        applicant_name: applicant_name.trim(),
+        whatsapp_phone: whatsapp_phone.trim(),
+        profession_label: profession_label?.trim() || provider.specialty || null,
+        practice_city: practice_city.trim(),
+        has_education_certificate: true,
+        has_ktp_and_domicile: true,
+        applicant_notes: applicant_notes?.trim() || null,
+        status: 'review'
+      })
+      .select()
+      .single();
+
+    if (error) {
+      if (error.message && error.message.includes('credential_assist_requests')) {
+        return res.status(400).json({
+          success: false,
+          message: 'Tabel credential_assist_requests belum aktif di Supabase. Jalankan migrasi server/schema.sql terbaru.'
+        });
+      }
+      throw error;
+    }
+
+    return res.json({ success: true, request: data });
+  } catch (err) {
+    console.error('createCredentialAssistRequest error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function cancelMyCredentialAssistRequest(req, res) {
+  try {
+    const provider = req.provider;
+    if (!provider) {
+      return res.status(404).json({ success: false, message: 'Profil penyedia jasa belum ditemukan.' });
+    }
+    const { id } = req.params;
+    const { data, error } = await req.db
+      .from('credential_assist_requests')
+      .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+      .eq('id', id)
+      .eq('provider_id', provider.id)
+      .in('status', ['review', 'awaiting_payment'])
+      .select()
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) {
+      return res.status(400).json({
+        success: false,
+        message: 'Pengajuan tidak ditemukan atau sudah dalam tahap pemrosesan instansi.'
+      });
+    }
+    return res.json({ success: true, request: data });
+  } catch (err) {
+    console.error('cancelMyCredentialAssistRequest error:', err);
+    return res.status(500).json({ success: false, message: err.message });
+  }
+}
+
+export async function processCredentialAssistRequest(req, res) {
+  try {
+    const { id } = req.params;
+    const { status, service_fee_idr, issued_number, admin_note, auto_verify_provider = false } = req.body || {};
+
+    if (!VALID_ASSIST_STATUSES.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Status pendampingan perizinan tidak valid.' });
+    }
+    if (status === 'rejected' && (!admin_note || !admin_note.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Catatan alasan wajib diisi saat menolak pengajuan pendampingan.'
+      });
+    }
+
+    const { data: existing, error: fetchErr } = await req.db
+      .from('credential_assist_requests')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (fetchErr) throw fetchErr;
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Pengajuan pendampingan tidak ditemukan.' });
+    }
+
+    const nowIso = new Date().toISOString();
+    const updatePayload = {
+      status,
+      service_fee_idr:
+        service_fee_idr !== undefined && service_fee_idr !== ''
+          ? Math.max(0, parseInt(service_fee_idr, 10) || 0)
+          : existing.service_fee_idr,
+      issued_number: issued_number !== undefined ? (issued_number?.trim() || null) : existing.issued_number,
+      admin_note: admin_note !== undefined ? (admin_note?.trim() || null) : existing.admin_note,
+      processed_by: req.user?.id || existing.processed_by,
+      completed_at: status === 'completed' ? nowIso : existing.completed_at,
+      updated_at: nowIso
+    };
+
+    const { data: updated, error: updErr } = await req.db
+      .from('credential_assist_requests')
+      .update(updatePayload)
+      .eq('id', id)
+      .select('*, providers(name, owner_id)')
+      .single();
+
+    if (updErr) throw updErr;
+
+    // Jika selesai & admin mencentang auto_verify_provider, salin nomor izin ke profil mitra dan verifikasi hijau
+    if (status === 'completed' && auto_verify_provider) {
+      const provUpdate = {
+        verification_status: 'verified',
+        verification_note: `Terverifikasi melalui layanan ${ASSIST_TYPE_LABELS[existing.request_type] || 'pendampingan perizinan'}.`,
+        updated_at: nowIso
+      };
+      if (updatePayload.issued_number) {
+        if (existing.request_type === 'str_seumur_hidup') {
+          provUpdate.str_number = updatePayload.issued_number;
+        } else {
+          provUpdate.sip_number = updatePayload.issued_number;
+        }
+      }
+      await req.db.from('providers').update(provUpdate).eq('id', existing.provider_id);
+    }
+
+    const label = ASSIST_TYPE_LABELS[existing.request_type] || 'Perizinan Praktik';
+    const notifTitleMap = {
+      awaiting_payment: `Tagihan Jasa ${label}`,
+      in_progress: `Pengajuan ${label} Sedang Diproses`,
+      completed: `${label} Selesai & Terbit`,
+      rejected: `Pengajuan ${label} Ditolak`
+    };
+    const notifMsgMap = {
+      awaiting_payment: `Kelayakan berkas disetujui. Biaya jasa pendampingan: Rp ${Number(updatePayload.service_fee_idr || 0).toLocaleString('id-ID')}.${updatePayload.admin_note ? ` Catatan: ${updatePayload.admin_note}` : ''}`,
+      in_progress: `Tim konsultan sedang memproses pemberkasan ${label} Anda.${updatePayload.admin_note ? ` Progres: ${updatePayload.admin_note}` : ''}`,
+      completed: `Dokumen ${label} telah selesai${updatePayload.issued_number ? ` (No: ${updatePayload.issued_number})` : ''}.${auto_verify_provider ? ' Akun praktek Anda kini terverifikasi hijau!' : ''}`,
+      rejected: `Pengajuan ditolak. Alasan: ${updatePayload.admin_note || 'Syarat belum terpenuhi.'}`
+    };
+
+    if (notifTitleMap[status]) {
+      await createNotification(req.db, {
+        userId: existing.user_id,
+        type: `credential_assist_${status}`,
+        title: notifTitleMap[status],
+        message: notifMsgMap[status],
+        targetTab: 'provider'
+      });
+    }
+
+    return res.json({ success: true, request: updated });
+  } catch (err) {
+    console.error('processCredentialAssistRequest error:', err);
     return res.status(500).json({ success: false, message: err.message });
   }
 }

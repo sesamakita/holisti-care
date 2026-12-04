@@ -14,7 +14,14 @@ import {
   createInvoice,
   markInvoicePaid
 } from '../controllers/providerController.js';
-import { getMyCredits, createCreditOrder, redeemCreditVoucher } from '../controllers/platformController.js';
+import {
+  getMyCredits,
+  createCreditOrder,
+  redeemCreditVoucher,
+  getMyCredentialAssistRequests,
+  createCredentialAssistRequest,
+  cancelMyCredentialAssistRequest
+} from '../controllers/platformController.js';
 
 const router = Router();
 
@@ -35,5 +42,8 @@ router.patch('/invoices/:id/pay', markInvoicePaid);
 router.get('/credits', getMyCredits);
 router.post('/credits/order', createCreditOrder);
 router.post('/credits/redeem-voucher', redeemCreditVoucher);
+router.get('/credential-assist', getMyCredentialAssistRequests);
+router.post('/credential-assist', createCredentialAssistRequest);
+router.patch('/credential-assist/:id/cancel', cancelMyCredentialAssistRequest);
 
 export default router;

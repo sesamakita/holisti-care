@@ -785,3 +785,47 @@ END;
 $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 GRANT EXECUTE ON FUNCTION public.redeem_ai_credit_voucher(TEXT, UUID) TO authenticated;
+
+-- 8F. Layanan Pendampingan Pengurusan Perizinan Resmi (STR / SIP / SIPT-STPT / NIB Klinik)
+CREATE TABLE IF NOT EXISTS public.credential_assist_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    provider_id UUID NOT NULL REFERENCES public.providers(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+    request_type TEXT NOT NULL CHECK (
+        request_type IN ('str_seumur_hidup', 'sip_nakes', 'sipt_stpt', 'nib_izin_klinik')
+    ),
+    applicant_name TEXT NOT NULL,
+    whatsapp_phone TEXT NOT NULL,
+    profession_label TEXT,
+    practice_city TEXT,
+    has_education_certificate BOOLEAN NOT NULL DEFAULT false,
+    has_ktp_and_domicile BOOLEAN NOT NULL DEFAULT false,
+    applicant_notes TEXT,
+    status TEXT NOT NULL DEFAULT 'review' CHECK (
+        status IN ('review', 'awaiting_payment', 'in_progress', 'completed', 'rejected', 'cancelled')
+    ),
+    service_fee_idr INTEGER DEFAULT 0,
+    issued_number TEXT,
+    admin_note TEXT,
+    processed_by UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    completed_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_cred_assist_provider ON public.credential_assist_requests (provider_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_cred_assist_status ON public.credential_assist_requests (status, created_at DESC);
+
+ALTER TABLE public.credential_assist_requests ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Providers and admins view credential assist requests" ON public.credential_assist_requests;
+CREATE POLICY "Providers and admins view credential assist requests" ON public.credential_assist_requests
+  FOR SELECT USING (user_id = auth.uid() OR public.is_platform_admin());
+
+DROP POLICY IF EXISTS "Providers create credential assist requests" ON public.credential_assist_requests;
+CREATE POLICY "Providers create credential assist requests" ON public.credential_assist_requests
+  FOR INSERT WITH CHECK (user_id = auth.uid());
+
+DROP POLICY IF EXISTS "Providers cancel own and admins update credential assist requests" ON public.credential_assist_requests;
+CREATE POLICY "Providers cancel own and admins update credential assist requests" ON public.credential_assist_requests
+  FOR UPDATE USING (user_id = auth.uid() OR public.is_platform_admin());

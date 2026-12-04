@@ -15,7 +15,8 @@ import {
   X,
   Percent,
   Ticket,
-  Copy
+  Copy,
+  FileCheck2
 } from 'lucide-react';
 import {
   apiGetAdminOverview,
@@ -27,11 +28,14 @@ import {
   apiAdminDeleteCreditVoucher,
   apiAdminUpdateBookingFeeConfig,
   apiAdminProcessPaymentTransaction,
+  apiAdminProcessCredentialRequest,
   apiAdminResolveReport
 } from '../services/api';
 import {
   formatRupiah,
   PROVIDER_KIND_MAP,
+  CREDENTIAL_ASSIST_TYPES,
+  CREDENTIAL_ASSIST_STATUS_META,
   calculateClientBookingFee
 } from '../utils/holisticareHelpers';
 
@@ -53,6 +57,8 @@ export default function AdminDashboard() {
   const [voucherNote, setVoucherNote] = useState('');
   const [generatingVoucher, setGeneratingVoucher] = useState(false);
   const [lastGeneratedVouchers, setLastGeneratedVouchers] = useState([]);
+  const [credentialRequests, setCredentialRequests] = useState([]);
+  const [credAssistDrafts, setCredAssistDrafts] = useState({});
 
   const [providerSearch, setProviderSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState('all');
@@ -77,6 +83,7 @@ export default function AdminDashboard() {
       setBookingFeeForm(res.bookingFeeConfig || null);
       setPaymentTransactions(res.paymentTransactions || []);
       setCreditVouchers(res.creditVouchers || []);
+      setCredentialRequests(res.credentialRequests || []);
     } catch (err) {
       alert(err.message);
     } finally {
@@ -245,6 +252,32 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleProcessCredentialAssist = async (reqItem, nextStatus, autoVerify = false) => {
+    const draft = credAssistDrafts[reqItem.id] || {};
+    const feeVal = draft.service_fee_idr !== undefined ? draft.service_fee_idr : reqItem.service_fee_idr;
+    const issuedVal = draft.issued_number !== undefined ? draft.issued_number : reqItem.issued_number;
+    let noteVal = draft.admin_note !== undefined ? draft.admin_note : reqItem.admin_note;
+
+    if (nextStatus === 'rejected' && (!noteVal || !String(noteVal).trim())) {
+      noteVal = window.prompt('Alasan penolakan pengajuan pendampingan perizinan:', '') || '';
+      if (!noteVal.trim()) return;
+    }
+
+    try {
+      await apiAdminProcessCredentialRequest(reqItem.id, {
+        status: nextStatus,
+        service_fee_idr: feeVal,
+        issued_number: issuedVal,
+        admin_note: noteVal,
+        auto_verify_provider: autoVerify
+      });
+      showToast(`Pengajuan pendampingan diperbarui ke status ${nextStatus}.`);
+      loadOverview();
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
   const filteredProviders = providers.filter((p) => {
     if (providerFilter === 'pending' && p.verification_status !== 'pending') return false;
     if (providerFilter === 'verified' && p.verification_status !== 'verified') return false;
@@ -330,6 +363,7 @@ export default function AdminDashboard() {
       <div className="flex flex-wrap border border-slate-300 bg-slate-300 gap-px">
         {[
           { id: 'providers', label: `Verifikasi STR/SIP (${stats.pendingVerifications || 0})`, icon: ShieldCheck },
+          { id: 'credentials', label: `Pendampingan Izin (${stats.pendingCredentialRequests || 0})`, icon: FileCheck2 },
           { id: 'booking_fee', label: `Biaya Order (${stats.pendingPaymentTransactions || 0})`, icon: Percent },
           { id: 'credits', label: `Kredit AI & Harga (${stats.pendingCreditOrders || 0})`, icon: Coins },
           { id: 'reports', label: `Pengaduan (${stats.openReports || 0})`, icon: Flag }
@@ -494,6 +528,167 @@ export default function AdminDashboard() {
                   </div>
                 </div>
               ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1B: LAYANAN PENDAMPINGAN PENGURUSAN PERIZINAN RESMI (STR / SIP / SIPT-STPT) */}
+      {subTab === 'credentials' && (
+        <div className="bg-white border border-slate-300">
+          <div className="p-4 border-b border-slate-300 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-900">
+                Pengajuan Pendampingan Perizinan Resmi Mitra ({credentialRequests.length})
+              </h2>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                Tinjau kelayakan ijazah/sertifikat, tetapkan biaya jasa pendampingan, pantau progres SatuSehat/OSS/Dinkes, lalu verifikasi hijau akun mitra saat izin terbit.
+              </p>
+            </div>
+          </div>
+          <div className="divide-y divide-slate-200">
+            {credentialRequests.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                Belum ada pengajuan layanan pendampingan STR / SIP / SIPT dari penyedia jasa.
+              </div>
+            ) : (
+              credentialRequests.map((reqItem) => {
+                const typeMeta = CREDENTIAL_ASSIST_TYPES.find((t) => t.value === reqItem.request_type);
+                const stMeta = CREDENTIAL_ASSIST_STATUS_META[reqItem.status] || CREDENTIAL_ASSIST_STATUS_META.review;
+                const draft = credAssistDrafts[reqItem.id] || {};
+                const waClean = String(reqItem.whatsapp_phone || '').replace(/[^0-9]/g, '').replace(/^0/, '62');
+                return (
+                  <div key={reqItem.id} className="p-4 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-sm font-extrabold text-slate-900">
+                            {reqItem.providers?.name || reqItem.applicant_name}
+                          </span>
+                          <span className={`px-2 py-0.5 text-[10px] font-bold uppercase border ${stMeta.badge}`}>
+                            {stMeta.label}
+                          </span>
+                          <span className="px-2 py-0.5 text-[10px] font-bold uppercase border bg-indigo-50 border-indigo-200 text-indigo-800">
+                            {typeMeta?.label || reqItem.request_type}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600">
+                          Pemohon: <strong>{reqItem.applicant_name}</strong> ({reqItem.profession_label || '-'}) • Lokasi:{' '}
+                          <strong>{reqItem.practice_city || '-'}</strong> • WA:{' '}
+                          <a
+                            href={`https://wa.me/${waClean}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-mono font-bold text-emerald-700 hover:underline"
+                          >
+                            {reqItem.whatsapp_phone}
+                          </a>
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+                            {reqItem.has_education_certificate ? '✓ Ijazah/Sertifikat Asli' : '✗ Belum Konfirmasi Ijazah'}
+                          </span>
+                          <span className="px-2 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold">
+                            {reqItem.has_ktp_and_domicile ? '✓ Siap KTP & Domisili' : '✗ Belum Konfirmasi Domisili'}
+                          </span>
+                        </div>
+                        {reqItem.applicant_notes && (
+                          <p className="text-xs text-slate-700 bg-slate-50 p-2.5 border border-slate-200">
+                            <strong>Catatan Pemohon:</strong> {reqItem.applicant_notes}
+                          </p>
+                        )}
+                      </div>
+                      <span className="text-[11px] font-mono text-slate-500">
+                        {new Date(reqItem.created_at).toLocaleString('id-ID')}
+                      </span>
+                    </div>
+
+                    {reqItem.status !== 'cancelled' && (
+                      <div className="p-3 bg-slate-50 border border-slate-200 space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                          <div>
+                            <label className="block swiss-label mb-1">Biaya Jasa Pendampingan (Rp)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step={25000}
+                              value={draft.service_fee_idr ?? (reqItem.service_fee_idr || 0)}
+                              onChange={(e) =>
+                                setCredAssistDrafts({
+                                  ...credAssistDrafts,
+                                  [reqItem.id]: { ...draft, service_fee_idr: Number(e.target.value) || 0 }
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block swiss-label mb-1">Nomor Izin Terbit (Jika Selesai)</label>
+                            <input
+                              type="text"
+                              value={draft.issued_number ?? (reqItem.issued_number || '')}
+                              onChange={(e) =>
+                                setCredAssistDrafts({
+                                  ...credAssistDrafts,
+                                  [reqItem.id]: { ...draft, issued_number: e.target.value }
+                                })
+                              }
+                              placeholder="cth: STPT/440/..."
+                              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 bg-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block swiss-label mb-1">Catatan Progres / Instruksi Bayar</label>
+                            <input
+                              type="text"
+                              value={draft.admin_note ?? (reqItem.admin_note || '')}
+                              onChange={(e) =>
+                                setCredAssistDrafts({
+                                  ...credAssistDrafts,
+                                  [reqItem.id]: { ...draft, admin_note: e.target.value }
+                                })
+                              }
+                              placeholder="Progres berkas atau instruksi transfer..."
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 bg-white"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => handleProcessCredentialAssist(reqItem, 'awaiting_payment', false)}
+                            className="px-3 py-1.5 bg-violet-700 hover:bg-violet-800 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                          >
+                            Tetapkan Biaya &amp; ACC Kelayakan
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleProcessCredentialAssist(reqItem, 'in_progress', false)}
+                            className="px-3 py-1.5 bg-sky-700 hover:bg-sky-800 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                          >
+                            Mulai Proses Instansi
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleProcessCredentialAssist(reqItem, 'completed', true)}
+                            className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                          >
+                            Terbit &amp; Verifikasi Hijau Mitra
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleProcessCredentialAssist(reqItem, 'rejected', false)}
+                            className="px-3 py-1.5 bg-white hover:bg-rose-50 border border-rose-300 text-rose-700 text-[11px] font-bold uppercase tracking-wider cursor-pointer"
+                          >
+                            Tolak
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

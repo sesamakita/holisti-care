@@ -99,3 +99,35 @@ export function formatClinicalText(value, fallback = '-') {
   }
   return String(value);
 }
+
+export const CREDENTIAL_ASSIST_TYPES = [
+  {
+    value: 'sipt_stpt',
+    label: 'Pendampingan SIPT / STPT (Terapis & Penyehat Tradisional)',
+    desc: 'Pendampingan pengurusan Surat Terdaftar Penyehat Tradisional / SIPT ke PTSP & Dinkes berdasarkan sertifikat pelatihan resmi.'
+  },
+  {
+    value: 'sip_nakes',
+    label: 'Pendampingan SIP / SIPP / SIPB (Dokter, Perawat, Bidan)',
+    desc: 'Pendampingan pemberkasan Surat Izin Praktik melalui OSS RBA, SatuSehat SDMK, dan Dinkes setempat.'
+  },
+  {
+    value: 'str_seumur_hidup',
+    label: 'Pendampingan STR Seumur Hidup (SatuSehat SDMK / KKI / KTKI)',
+    desc: 'Bantuan registrasi/pembaruan STR seumur hidup bagi lulusan pendidikan kesehatan atau pemilik STR lama.'
+  },
+  {
+    value: 'nib_izin_klinik',
+    label: 'Pendampingan NIB & Perizinan Klinik (OSS RBA)',
+    desc: 'Pendampingan NIB KBLI kesehatan dan pemenuhan standar operasional klinik di sistem OSS.'
+  }
+];
+
+export const CREDENTIAL_ASSIST_STATUS_META = {
+  review: { label: 'Review Kelayakan', badge: 'bg-amber-50 text-amber-800 border-amber-300' },
+  awaiting_payment: { label: 'Menunggu Pembayaran', badge: 'bg-violet-50 text-violet-800 border-violet-300' },
+  in_progress: { label: 'Sedang Diproses Instansi', badge: 'bg-sky-50 text-sky-800 border-sky-300' },
+  completed: { label: 'Terbit & Selesai', badge: 'bg-emerald-50 text-emerald-800 border-emerald-300' },
+  rejected: { label: 'Ditolak / Tidak Memenuhi Syarat', badge: 'bg-rose-50 text-rose-800 border-rose-300' },
+  cancelled: { label: 'Dibatalkan', badge: 'bg-slate-100 text-slate-600 border-slate-300' }
+};
